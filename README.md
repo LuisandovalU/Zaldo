@@ -20,7 +20,7 @@ lo emite por CoDi y te avisa cuando el banco lo confirma. El dinero nunca pasa p
 
 <br>
 
-**[Probar el bot en WhatsApp](https://wa.me/525649774094?text=Hola%20Zaldo)** &nbsp;·&nbsp; **[Landing en vivo](https://zaldo.ih0st.dev)** &nbsp;·&nbsp; [Arquitectura](#arquitectura) &nbsp;·&nbsp; [Seguridad](#seguridad) &nbsp;·&nbsp; [Quickstart](#quickstart)
+**[Probar el bot en WhatsApp](https://wa.me/525649774094?text=Hola%20Zaldo)** &nbsp;·&nbsp; **[Video demo](https://www.youtube.com/watch?v=rWdRKScEMC0)** &nbsp;·&nbsp; **[Landing en vivo](https://zaldo.ih0st.dev)** &nbsp;·&nbsp; [Arquitectura](#arquitectura) &nbsp;·&nbsp; [Seguridad](#seguridad) &nbsp;·&nbsp; [Quickstart](#quickstart)
 
 </div>
 
@@ -28,7 +28,7 @@ lo emite por CoDi y te avisa cuando el banco lo confirma. El dinero nunca pasa p
 
 ## Pruébalo en dos minutos
 
-No hay que instalar nada ni dar de alta una cuenta para ver a Zaldo trabajar.
+No hay que instalar nada ni dar de alta una cuenta para ver a Zaldo trabajar. Si prefieres verlo primero, el [video demo](https://www.youtube.com/watch?v=rWdRKScEMC0) dura 40 segundos.
 
 1. **Escríbele.** Abre [wa.me/525649774094](https://wa.me/525649774094?text=Hola%20Zaldo) y manda *«Hola Zaldo»*. Te contesta con lo que sabe hacer.
 2. **Cóbrate un centavo.** *«Cóbrame 1 centavo»*, por texto o nota de voz. Llega la tarjeta con el desglose y los botones Confirmar y Cancelar; al confirmar te llega la notificación CoDi a la app de tu banco, y en cuanto la aceptas Zaldo te avisa «Ya cayó». Mientras no registres tu CLABE la caja está en modo de prueba y el tope por cobro es mínimo.
