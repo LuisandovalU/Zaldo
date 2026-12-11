@@ -684,6 +684,17 @@ const REGISTER_LABEL = "Registrar mi cuenta";
 const TEST_NOTE =
   'Modo demo: este cobro es para que lo pagues tú y lo pruebes. El pago va a la cuenta de pruebas de pey, no a tu banco, y no se devuelve. Para cobrarle a tus clientes dime "registrar mi cuenta".';
 
+/**
+ * Desde el 14 de diciembre de 2026 (Circulares 9 a 11/2026 de Banxico), los
+ * cobros por código o por celular tienen un tope de 1,500 UDIS por operación y
+ * por día: unos $13,000. No se frena el cobro (el tope lo aplica el banco de
+ * quien paga), pero se avisa antes, para que no se quede esperando uno que no
+ * va a llegar.
+ */
+export const UDIS_CAP_CENTS = 1_300_000;
+const UDIS_NOTE =
+  "Ojo: pasa de 1,500 UDIS (unos $13,000), el tope de Banxico para cobros por QR o celular desde el 14 de diciembre. Si su banco lo rechaza, pártelo en dos cobros.";
+
 /** El concepto que lleva un cobro cuando la persona no dijo ninguno. */
 export const DEFAULT_CONCEPT = "Cobro";
 
@@ -719,6 +730,7 @@ export function chargeCard(charge: Charge, testMode = false, now = charge.create
     ...(charge.repeat
       ? [`Se repite: ${frequencyLabel(charge.repeat)}, solo. El siguiente, el ${shortDate(nextOccurrence(now, charge.repeat))}.`]
       : []),
+    ...(charge.amountCents > UDIS_CAP_CENTS ? [UDIS_NOTE] : []),
     ...(testMode ? [TEST_NOTE] : []),
   ].join("\n");
 }

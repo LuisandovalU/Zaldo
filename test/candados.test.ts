@@ -589,3 +589,13 @@ test("un link de pago nunca sale para un negocio, ni con su cuenta activa", asyn
   assert.equal(waiting(store).length, 0);
   assert.equal(pey.links.length, 0);
 });
+
+test("arriba de 1,500 UDIS la tarjeta avisa del tope de Banxico, sin frenar el cobro", async () => {
+  const store = memoryStore();
+  const deps = flow(store, fakePey(), { dailyCapCents: 5_000_000 });
+  const big = cardIn(await say(deps, "cobra 15000 de la renta", calls(["prepare_charge", { amount: 15000, concept: "renta" }])));
+  assert.match(big.text, /Ojo: pasa de 1,500 UDIS \(unos \$13,000\)/);
+  await say(deps, "cancelar", never);
+  const small = cardIn(await say(deps, "cobra 500 de la renta", calls(["prepare_charge", { amount: 500, concept: "renta" }])));
+  assert.equal(small.text.includes("UDIS"), false);
+});
