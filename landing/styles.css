@@ -5159,6 +5159,17 @@ summary:focus-visible {
   max-width: 70ch;
 }
 
+.kit-demo {
+  display: inline-block;
+  margin-top: 10px;
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: #ffffff;
+  text-underline-offset: 3px;
+}
+
+.kit-demo:hover { color: var(--wa-green); }
+
 .price-fine {
   margin-top: 22px;
   font-size: 0.78rem;
