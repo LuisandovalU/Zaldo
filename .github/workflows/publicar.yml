@@ -1,0 +1,97 @@
+# Cada push a main publica Zaldo en producción (zaldo.ih0st.dev), sin tocar el servidor:
+#   · src/ o package*.json cambió → typecheck, pruebas y el bot nuevo (npm run zaldo:publish)
+#   · landing/ cambió             → la landing (npm run landing:publish)
+# Si las pruebas fallan, no se publica nada. "Run workflow" en la pestaña Actions publica las dos cosas.
+#
+# Necesita dos secretos del repo (Settings → Secrets and variables → Actions),
+# con el mismo valor que tienen en el servidor:
+#   ZALDO_CORE_TOKEN     publica el bot
+#   ZALDO_PUBLISH_TOKEN  publica la landing
+name: Publicar Zaldo
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# Una publicación a la vez y en orden: la de un push no pisa a la del anterior.
+concurrency:
+  group: publicar-zaldo
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  publicar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      ZALDO_CORE_TOKEN: ${{ secrets.ZALDO_CORE_TOKEN }}
+      ZALDO_PUBLISH_TOKEN: ${{ secrets.ZALDO_PUBLISH_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Qué cambió
+        id: cambios
+        env:
+          BEFORE: ${{ github.event.before }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT" != "push" ] || [ -z "$BEFORE" ] || [ "$BEFORE" = "0000000000000000000000000000000000000000" ] || ! git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+            bot=true; landing=true
+          else
+            files=$(git diff --name-only "$BEFORE" "$GITHUB_SHA")
+            echo "$files"
+            bot=false; landing=false
+            echo "$files" | grep -Eq '^(src/|package\.json$|package-lock\.json$|tsconfig\.json$|scripts/bundle-core\.ts$)' && bot=true
+            echo "$files" | grep -Eq '^landing/' && landing=true
+          fi
+          echo "bot=$bot" >> "$GITHUB_OUTPUT"
+          echo "landing=$landing" >> "$GITHUB_OUTPUT"
+          echo "Bot: $bot · Landing: $landing"
+
+      - uses: actions/setup-node@v4
+        if: steps.cambios.outputs.bot == 'true' || steps.cambios.outputs.landing == 'true'
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Instalar
+        if: steps.cambios.outputs.bot == 'true' || steps.cambios.outputs.landing == 'true'
+        run: npm ci
+
+      - name: Typecheck
+        if: steps.cambios.outputs.bot == 'true'
+        run: npm run typecheck
+
+      - name: Pruebas
+        if: steps.cambios.outputs.bot == 'true'
+        run: npm test
+
+      - name: Publicar el bot
+        if: steps.cambios.outputs.bot == 'true'
+        run: |
+          if [ -z "$ZALDO_CORE_TOKEN" ]; then
+            echo "::warning::Falta el secreto ZALDO_CORE_TOKEN: el bot no se publicó."
+            exit 0
+          fi
+          # Las pruebas ya corrieron arriba.
+          npm run zaldo:publish -- --no-test
+
+      - name: Publicar la landing
+        if: steps.cambios.outputs.landing == 'true'
+        run: |
+          if [ -z "$ZALDO_PUBLISH_TOKEN" ]; then
+            echo "::warning::Falta el secreto ZALDO_PUBLISH_TOKEN: la landing no se publicó."
+            exit 0
+          fi
+          npm run landing:publish
+
+      - name: Comprobar producción
+        if: steps.cambios.outputs.bot == 'true' || steps.cambios.outputs.landing == 'true'
+        run: |
+          curl -fsS --max-time 20 https://zaldo.ih0st.dev/health && echo
+          curl -fsS --max-time 20 -o /dev/null -w "landing %{http_code}\n" https://zaldo.ih0st.dev/

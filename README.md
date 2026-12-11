@@ -210,6 +210,8 @@ La conciliación cruza por `metadata.chargeId` y señala cuatro descuadres: paga
 
 En producción Zaldo vive dentro de otro servidor, en [zaldo.ih0st.dev](https://zaldo.ih0st.dev). Ni el bot ni la landing necesitan un push o un deploy de ese servidor para actualizarse.
 
+**Con un push basta.** [`.github/workflows/publicar.yml`](.github/workflows/publicar.yml) publica en cada push a `main`: si cambió `src/` corre el typecheck y las pruebas y sube el bot; si cambió `landing/` sube la landing. Si una prueba falla no se publica nada. Usa los secretos del repo `ZALDO_CORE_TOKEN` y `ZALDO_PUBLISH_TOKEN`; los comandos de abajo siguen sirviendo para publicar a mano.
+
 **`ZaldoCore`: el bot en un solo archivo**
 
 `src/core.ts` expone una interfaz chica y estable (`handle`, `stop`, `api`, `build`). Todo lo que Zaldo contesta en producción sale de ahí.
