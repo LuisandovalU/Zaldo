@@ -1,4 +1,5 @@
-# Cada 10 minutos revisa que Zaldo esté vivo y con WhatsApp conectado. Si no,
+# Cada hora (en un repo privado cada minuto de Actions cuenta) revisa que Zaldo
+# esté vivo y con WhatsApp conectado. Si no,
 # la ejecución falla y GitHub le manda un correo al dueño del repo. Es el
 # respaldo del aviso por Telegram que manda el propio servidor: este también
 # avisa cuando el servidor entero no contesta. Solo corre en el repo privado
@@ -7,7 +8,7 @@ name: Monitor Zaldo
 
 on:
   schedule:
-    - cron: "*/10 * * * *"
+    - cron: "17 * * * *"
   workflow_dispatch:
 
 permissions:

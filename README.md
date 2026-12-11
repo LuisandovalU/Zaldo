@@ -210,7 +210,7 @@ La conciliación cruza por `metadata.chargeId` y señala cuatro descuadres: paga
 
 En producción Zaldo vive dentro de otro servidor, en [zaldo.ih0st.dev](https://zaldo.ih0st.dev). Ni el bot ni la landing necesitan un push o un deploy de ese servidor para actualizarse.
 
-**Con un push basta.** [`.github/workflows/publicar.yml`](.github/workflows/publicar.yml) corre el typecheck y las pruebas en cada push a `main`. En el repo privado de despliegue (`TORO404DEV/zaldo-deploy`) además publica: el bot si cambió `src/`, la landing si cambió `landing/`, y si el bot nuevo no contesta `/health` vuelve solo a la versión anterior. No usa ningún secreto: la Action se identifica con OIDC de GitHub y el servidor solo acepta esa identidad del repo privado, rama `main`. [`monitor.yml`](.github/workflows/monitor.yml) revisa cada 10 minutos que el bot conteste y que WhatsApp esté conectado (`/health` → `wa: "open"`). Los comandos de abajo siguen sirviendo para publicar a mano con los tokens de `.env`.
+**Con un push basta.** [`.github/workflows/publicar.yml`](.github/workflows/publicar.yml) corre el typecheck y las pruebas en cada push a `main`. En el repo privado de despliegue (`TORO404DEV/zaldo-deploy`) además publica: el bot si cambió `src/`, la landing si cambió `landing/`, y si el bot nuevo no contesta `/health` vuelve solo a la versión anterior. No usa ningún secreto: la Action se identifica con OIDC de GitHub y el servidor solo acepta esa identidad del repo privado, rama `main`. [`monitor.yml`](.github/workflows/monitor.yml) revisa cada hora que el bot conteste y que WhatsApp esté conectado (`/health` → `wa: "open"`). Los comandos de abajo siguen sirviendo para publicar a mano con los tokens de `.env`.
 
 **`ZaldoCore`: el bot en un solo archivo**
 
