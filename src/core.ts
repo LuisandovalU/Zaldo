@@ -18,6 +18,7 @@ import { dirname, join } from "node:path";
 import { loadConfig, type AppConfig } from "./config.js";
 import { applyBankEvent, checkAccounts, handleAccountPage, takeNewAccounts, type AccountDeps } from "./cuenta.js";
 import { handleCounterPage, paymentReturnPage, type CounterDeps } from "./mostrador.js";
+import { handlePanel, type PanelDeps } from "./panel/index.js";
 import { fileStore } from "./fileStore.js";
 import {
   ackInbound,
@@ -344,6 +345,7 @@ export function createZaldo(host: CoreHost): ZaldoCore {
     botNumber,
     push: (owner, amountCents, phone) => counterPush(flows, owner, amountCents, phone),
   };
+  const panel: PanelDeps = { flows, botNumber, build: CORE_BUILD };
 
   const bridgeOk = (request: CoreRequest) => {
     return sameSecret(request.headers["x-zaldo-token"], config.whatsappVerifyToken);
@@ -570,6 +572,11 @@ export function createZaldo(host: CoreHost): ZaldoCore {
           !!challenge;
         return ok ? reply(200, challenge) : reply(403, "forbidden");
       }
+    }
+    // El panel web de cada persona: su HTML, su JS, su CSS y su API.
+    if (path === "/panel" || path.startsWith("/panel/")) {
+      const answered = await handlePanel(panel, request);
+      if (answered) return answered;
     }
     if (path === "/cuenta" && (method === "GET" || method === "POST")) {
       return handleAccountPage(accounts, request);

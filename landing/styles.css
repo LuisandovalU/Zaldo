@@ -380,6 +380,29 @@ body {
 
 .nav-actions {
   flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+/* La entrada al panel web de cada negocio: discreta, junto al botón de WhatsApp. */
+.nav-panel {
+  color: rgba(255, 255, 255, 0.78);
+  font-size: 0.81rem;
+  font-weight: 600;
+  text-decoration: none;
+  letter-spacing: -0.01em;
+}
+
+.nav-panel:hover,
+.nav-panel:focus-visible {
+  color: #ffffff;
+}
+
+@media (max-width: 720px) {
+  .nav-panel {
+    display: none;
+  }
 }
 
 .navbar .btn-sm {

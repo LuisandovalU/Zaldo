@@ -35,6 +35,7 @@ import {
   quotaLine,
 } from "./planes.js";
 import { counterLink } from "./mostrador.js";
+import { panelLink } from "./panel/acceso.js";
 import { toTenDigits } from "./phone.js";
 import {
   PeyError,
@@ -850,6 +851,8 @@ async function onText(deps: FlowDeps, owner: string, text: string): Promise<Outb
   if (!clean) return [{ kind: "text", to: owner, text: "Dime cuánto cobro y a quién, o pídeme el corte." }];
   const counter = onCounterLink(deps, owner, clean, now);
   if (counter) return counter;
+  const panel = onPanelLink(deps, owner, clean, now);
+  if (panel) return panel;
   const planned = await onPlan(deps, owner, clean, now);
   if (planned) return planned;
   const answered = await onConfirmWord(deps, owner, clean);
@@ -941,6 +944,21 @@ async function onText(deps: FlowDeps, owner: string, text: string): Promise<Outb
     return [{ kind: "choice", to: owner, text: reply, options: result.options.map((label) => ({ id: `o:${label}`, label })) }];
   }
   return [{ kind: "text", to: owner, text: reply }];
+}
+
+/** "Mi panel", "dame el link de mi consola": el panel web de esa persona. Solo si el mensaje es eso. */
+export const PANEL_ASK =
+  /^¿?(?:(?:quiero|dame|abre|abrir|ver|entrar|ir|m[aá]ndame|manda|p[aá]same|pasa)\s+)*(?:(?:a|al|el|mi|a\s+mi|del|de\s+mi)\s+)?(?:(?:link|liga|enlace|acceso)\s+(?:de|del|a|al|para)\s+(?:mi\s+|el\s+)?)?(?:panel|consola|dashboard|tablero)(?:\s+(?:web|de\s+zaldo|de\s+control))?[\s.!?]*$/i;
+
+function onPanelLink(deps: FlowDeps, owner: string, clean: string, now: number): Outbound[] | null {
+  if (!PANEL_ASK.test(clean)) return null;
+  const link = panelLink(deps.config, owner, now);
+  const text = link
+    ? `Tu panel:\n${link}\n\nAhí ves en grande tus ventas, cobros, caja y clientes, lo acomodas a tu gusto y me puedes pedir lo mismo que aquí. El link es de un solo uso y dura 30 minutos; ya adentro, tu sesión dura 30 días. No lo compartas: con él se entra a tu negocio.`
+    : "El panel web todavía no está disponible en este servidor.";
+  remember(deps.store, owner, "user", clean, now);
+  remember(deps.store, owner, "assistant", link ? "Te mandé el link de tu panel." : text, now);
+  return [{ kind: "text", to: owner, text }];
 }
 
 /** "Mi página de mostrador", "el link para el NFC": la página donde quien paga pone el monto. */

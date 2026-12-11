@@ -150,6 +150,18 @@ export interface Profile {
   planOffer?: { plan: PlanId; at: number };
   /** Pidió un plan cuando aún no se cobraban: para avisarle cuando abran. */
   planWanted?: { plan: PlanId; at: number };
+  /** Cómo quiere ver su panel web, y desde cuándo valen sus sesiones. */
+  panel?: PanelPrefs;
+}
+
+/** Lo que cada quien personaliza de su panel web (/panel). */
+export interface PanelPrefs {
+  theme?: "auto" | "claro" | "oscuro";
+  accent?: string;
+  /** Las tarjetas del inicio, en el orden en que las quiere, y si se ven. */
+  widgets?: { id: string; on: boolean }[];
+  /** Sube con "cerrar sesión en todos lados": las sesiones de antes dejan de valer. */
+  epoch?: number;
 }
 
 /**
@@ -436,15 +448,15 @@ export class Store {
     this.data.recurrings = this.data.recurrings.filter((item) => item.owner !== owner);
     delete this.data.turns[owner];
     this.data.profiles = this.data.profiles.filter((item) => item.owner !== owner);
-    if (profile.bank || profile.bankCount) {
-      this.data.profiles.push({
-        owner,
-        name: null,
-        phone: null,
-        ...(profile.bank ? { bank: profile.bank } : {}),
-        ...(profile.bankCount ? { bankCount: profile.bankCount } : {}),
-      });
-    }
+    // Borrar los datos también cierra el panel en todos lados: la época de sus sesiones sube.
+    this.data.profiles.push({
+      owner,
+      name: null,
+      phone: null,
+      ...(profile.bank ? { bank: profile.bank } : {}),
+      ...(profile.bankCount ? { bankCount: profile.bankCount } : {}),
+      panel: { epoch: (profile.panel?.epoch ?? 0) + 1 },
+    });
     this.save();
   }
 }

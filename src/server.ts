@@ -19,6 +19,7 @@ import {
 import type { Outbound } from "./inbound.js";
 import { serveLanding } from "./landing.js";
 import { handleCounterPage, paymentReturnPage } from "./mostrador.js";
+import { handlePanel } from "./panel/index.js";
 import { verifyPeyWebhook } from "./peyWebhook.js";
 import { parseWhatsAppPayload, verifyMetaSignature, type WhatsApp } from "./whatsapp.js";
 
@@ -81,6 +82,29 @@ export function createApp(deps: ServerDeps) {
         );
         send(res, page.status, page.body, page.type);
         return;
+      }
+      if (url.pathname === "/panel" || url.pathname.startsWith("/panel/")) {
+        const header = (name: string) => {
+          const value = req.headers[name];
+          return Array.isArray(value) ? value[0] : value;
+        };
+        const answered = await handlePanel(
+          { flows: deps.flows },
+          {
+            method: req.method ?? "GET",
+            path: url.pathname,
+            query: Object.fromEntries(url.searchParams),
+            headers: {
+              authorization: header("authorization"),
+              "x-forwarded-for": String(header("x-forwarded-for") ?? req.socket.remoteAddress ?? ""),
+            },
+            body: () => readBody(req),
+          },
+        );
+        if (answered) {
+          send(res, answered.status, answered.body, answered.type);
+          return;
+        }
       }
       // El panel va antes de leer el cuerpo: sus rutas manejan su propio form.
       if (deps.admin && (url.pathname === "/admin" || url.pathname.startsWith("/admin"))) {
