@@ -665,11 +665,6 @@ function bindCardButtons(methodLabel, amountLabel, conceptLabel, payerLabel) {
            </div>`,
           'bot'
         );
-      } else if (methodLabel === 'Link de pago') {
-        appendMessage(
-          `Listo. Reenvía este link por <strong>${amountLabel}</strong> (${conceptLabel}):<br><span style="color:#4cc3ff;text-decoration:underline;">https://pey.mx/p/zld-8492</span>`,
-          'bot'
-        );
       } else {
         appendMessage(
           `Listo. Le mandé el cobro CoDi a ${payerLabel} por <strong>${amountLabel}</strong>. Te aviso en cuanto caiga.`,
@@ -962,27 +957,22 @@ function getPresetConfig(preset) {
       },
     };
   }
-  if (preset === 'link') {
+  if (preset === 'verificar') {
     return {
       mode: 'text',
-      splash: 'Crea un link de pago CoDi listo para reenviar por chat.',
-      openingChip: 'Abriendo chat con Zaldo',
-      userPrompt: 'Mándame un link de $1,200 por el diseño',
-      readyHint: 'Toca Confirmar arriba…',
-      readyChip: 'Listo para confirmar',
+      splash: 'Reenvía la captura de un «ya te pagué» y Zaldo te dice si el pago es real.',
+      openingChip: 'Revisando el comprobante',
+      userPrompt: '¿Es real esta captura de $1,200?',
+      readyHint: 'Toca para repetir',
+      readyChip: 'Cruzado contra CoDi',
+      doneChip: true,
       deliverReply() {
         appendMessage(
-          buildConfirmCard({
-            title: '¿Confirmamos este link?',
-            rows: [
-              ['Monto', '$1,200.00 MXN'],
-              ['Concepto', 'Diseño'],
-              ['Método', 'Link de pago'],
-            ],
-          }),
-          'bot'
+          `<div class="paid-badge-line">${iconHtml('shield-check')} Todavía no cae</div>
+           Esa captura dice <strong>$1,200.00</strong>, y tu cobro de <strong>$1,200.00</strong> a Luis sigue <strong>sin pagarse</strong> según CoDi. No entregues nada hasta que te avise «Ya cayó».`,
+          'bot',
+          'msg-warn'
         );
-        bindCardButtons('Link de pago', '$1,200.00', 'Diseño', 'cliente');
       },
     };
   }

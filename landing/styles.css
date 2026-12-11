@@ -1561,6 +1561,17 @@ summary:focus-visible {
   height: 14px;
 }
 
+/* Un comprobante que todavía no cae: aviso, no pago */
+.msg-warn {
+  --bubble-bg: #2e2614;
+  box-shadow: 0 10px 24px -10px rgba(245, 184, 77, 0.3);
+}
+
+.msg-warn .paid-badge-line {
+  background: rgba(245, 184, 77, 0.16);
+  color: #f5b84d;
+}
+
 /* WhatsApp typing indicator inside chat */
 .msg-typing {
   display: inline-flex;

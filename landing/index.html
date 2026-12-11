@@ -11,7 +11,7 @@
   <link rel="icon" type="image/png" href="assets/zaldo-cube.png" />
   <link rel="preload" as="image" href="assets/zaldo-cube.png" />
   <link rel="preload" as="image" href="assets/wa-wallpaper.jpg" />
-  <link rel="stylesheet" href="styles.css?v=panel-1" />
+  <link rel="stylesheet" href="styles.css?v=verificar-1" />
   <script type="importmap">{ "imports": { "three": "./vendor/three.module.min.js" } }</script>
   <link rel="modulepreload" href="vendor/three.module.min.js" />
   <link rel="modulepreload" href="vendor/CSS3DRenderer.js" />
@@ -72,7 +72,7 @@
           </h1>
 
           <p class="hero-lead fade-in d3">
-            Solo abre el chat de Zaldo en WhatsApp, conecta tu cuenta CLABE de 18 dígitos sin dar contraseñas de tu banco y empieza a cobrar con notas de voz, QR o link. Sin instalar herramientas ni bajar apps nuevas.
+            Solo abre el chat de Zaldo en WhatsApp, conecta tu cuenta CLABE de 18 dígitos sin dar contraseñas de tu banco y empieza a cobrar con notas de voz o QR. Y si te mandan una captura de «ya te pagué», Zaldo te dice si es real. Sin instalar herramientas ni bajar apps nuevas.
           </p>
 
           <div class="hero-ctas fade-in d4">
@@ -122,11 +122,11 @@
                 </span>
               </button>
 
-              <button type="button" class="picker-card" data-preset="link" role="radio" aria-checked="false">
-                <span class="picker-icon reicon-box" data-reicon="link"></span>
+              <button type="button" class="picker-card" data-preset="verificar" role="radio" aria-checked="false">
+                <span class="picker-icon reicon-box" data-reicon="shield-check"></span>
                 <span class="picker-text">
-                  <strong><i class="pk-long">Mandar link de pago</i><i class="pk-short">Link</i></strong>
-                  <span>«Link de $1,200 por el diseño»</span>
+                  <strong><i class="pk-long">¿Es real esa captura?</i><i class="pk-short">Verificar</i></strong>
+                  <span>Reenvíale el «ya te pagué»</span>
                 </span>
               </button>
 
@@ -629,7 +629,7 @@
 
   <script src="reicons.js"></script>
   <script src="scenes.js?v=s3-zero-install"></script>
-  <script src="app.js?v=staircase-paths-1"></script>
+  <script src="app.js?v=verificar-1"></script>
   <script type="module" src="phone3d.js?v=mobile-live"></script>
 </body>
 </html>
