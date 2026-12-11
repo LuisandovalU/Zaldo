@@ -7,8 +7,8 @@
  *   npm run zaldo:rollback              → vuelve a la versión anterior
  *
  * Necesita en .env (o en el entorno):
- *   ZALDO_CORE_TOKEN  el mismo valor que tiene el servidor de ih0st.app
- *   ZALDO_CORE_URL    opcional; por defecto https://zaldo.ih0st.app/zaldo/core
+ *   ZALDO_CORE_TOKEN  el mismo valor que tiene el servidor de ih0st.dev
+ *   ZALDO_CORE_URL    opcional; por defecto https://zaldo.ih0st.dev/zaldo/core
  *
  * OJO: quien tenga ese token puede ejecutar código en el servidor. Guárdalo
  * como una contraseña y no lo compartas.
@@ -22,7 +22,7 @@ const ROOT = fileURLToPath(new URL("../", import.meta.url));
 
 loadEnvFile();
 const token = process.env.ZALDO_CORE_TOKEN?.trim() ?? "";
-const target = process.env.ZALDO_CORE_URL?.trim() || "https://zaldo.ih0st.app/zaldo/core";
+const target = process.env.ZALDO_CORE_URL?.trim() || "https://zaldo.ih0st.dev/zaldo/core";
 const args = process.argv.slice(2);
 
 if (!token) {

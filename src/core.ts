@@ -1,10 +1,10 @@
 /**
  * El núcleo de Zaldo que se publica en producción sin push ni deploy.
  *
- * Todo lo que Zaldo contesta en zaldo.ih0st.app sale de aquí: el puente de
+ * Todo lo que Zaldo contesta en zaldo.ih0st.dev sale de aquí: el puente de
  * WhatsApp, los webhooks de Meta y de pey, /vincular, las páginas de pago y
  * los avisos. `npm run zaldo:publish` lo empaqueta en un solo archivo y lo
- * sube; el servidor que lo hospeda (ih0st.app) solo sabe
+ * sube; el servidor que lo hospeda (ih0st.dev) solo sabe
  * hacer tres cosas: cargarlo, pasarle cada petición y pararlo al cambiarlo.
  *
  * Por eso esta interfaz es chica y estable. Cambiarla obliga a tocar el

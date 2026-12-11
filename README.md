@@ -15,14 +15,27 @@ lo emite por CoDi y te avisa cuando el banco lo confirma. El dinero nunca pasa p
 ![TypeScript](https://img.shields.io/badge/TypeScript-5.7-f4f1ea?style=for-the-badge&logo=typescript&logoColor=f4f1ea&labelColor=111318)
 ![Banxico CoDi](https://img.shields.io/badge/Banxico%20CoDi-Pey%20API-22ca62?style=for-the-badge&labelColor=111318)
 ![WhatsApp](https://img.shields.io/badge/WhatsApp-Cloud%20%2B%20Bridge-22ca62?style=for-the-badge&logo=whatsapp&logoColor=22ca62&labelColor=111318)
-![Tests](https://img.shields.io/badge/Tests-15%20suites-f4f1ea?style=for-the-badge&labelColor=111318)
+![Tests](https://img.shields.io/badge/Tests-16%20suites-f4f1ea?style=for-the-badge&labelColor=111318)
 ![Hackatón México 2026](https://img.shields.io/badge/Hackat%C3%B3n-M%C3%A9xico%202026-f4f1ea?style=for-the-badge&labelColor=111318)
 
 <br>
 
-**[Probar el bot en WhatsApp](https://wa.me/525649774094?text=Hola%20Zaldo)** &nbsp;·&nbsp; **[Landing en vivo](https://zaldo.ih0st.app)** &nbsp;·&nbsp; [Arquitectura](#arquitectura) &nbsp;·&nbsp; [Seguridad](#seguridad) &nbsp;·&nbsp; [Quickstart](#quickstart)
+**[Probar el bot en WhatsApp](https://wa.me/525649774094?text=Hola%20Zaldo)** &nbsp;·&nbsp; **[Landing en vivo](https://zaldo.ih0st.dev)** &nbsp;·&nbsp; [Arquitectura](#arquitectura) &nbsp;·&nbsp; [Seguridad](#seguridad) &nbsp;·&nbsp; [Quickstart](#quickstart)
 
 </div>
+
+<br>
+
+## Pruébalo en dos minutos
+
+No hay que instalar nada ni dar de alta una cuenta para ver a Zaldo trabajar.
+
+1. **Escríbele.** Abre [wa.me/525649774094](https://wa.me/525649774094?text=Hola%20Zaldo) y manda *«Hola Zaldo»*. Te contesta con lo que sabe hacer.
+2. **Cóbrate un centavo.** *«Cóbrame 1 centavo»*, por texto o nota de voz. Llega la tarjeta con el desglose y los botones Confirmar y Cancelar; al confirmar te llega la notificación CoDi a la app de tu banco, y en cuanto la aceptas Zaldo te avisa «Ya cayó». Mientras no registres tu CLABE la caja está en modo de prueba y el tope por cobro es mínimo.
+3. **Pide un QR de mostrador.** *«Hazme un QR fijo para mi changarro»*. Te manda la imagen lista para imprimir; cada pago que reciba cae como una venta aparte.
+4. **Pregunta por tu caja.** *«¿Cómo voy hoy?»*, *«anota un gasto de $80 de insumos»*, *«¿qué plan tengo?»*.
+
+Sin WhatsApp a la mano, la [landing](https://zaldo.ih0st.dev) trae un demo interactivo del chat, y `npm install && npm test` corre las 16 suites con Pey y WhatsApp simulados. `GET https://zaldo.ih0st.dev/health` dice qué versión está en producción.
 
 <br>
 
@@ -135,6 +148,19 @@ En este recorrido el modelo interviene una sola vez, en el paso 2. De ahí en ad
 | **Fiados y deudas** | Lo que te deben (`deuda`) y lo que debes (`debo`), con abonos parciales. Si el cliente paga por CoDi, su fiado se abona solo. | `settleDebts` en `src/caja.ts` |
 | **Cobros recurrentes** | Se confirma una vez; después Zaldo manda la notificación solo y avisa. A los `3` periodos seguidos sin pagar, se pausa. | `src/recurrentes.ts` · `semanal`, `quincenal`, `mensual` |
 
+### Planes
+
+Todos los planes traen todo Zaldo. Lo único que cambia es cuántos cobros pagados recibes al mes.
+
+| Plan | Precio al mes | Cobros pagados al mes | Kit de mostrador QR + NFC |
+|---|---|---|---|
+| **Gratis** | $0 | 30 | — |
+| **Emprendedor** | $149 | 300 | $249 con envío |
+| **Negocio** | $399 | 1,500 | 1 incluido |
+| **Ilimitado** | $799 | sin tope (cobros por chat: uso justo de 3,000) | 2 incluidos |
+
+Precios con IVA; la comisión de Pey por cada pago va aparte. Los planes se venden con el mismo Zaldo: *«quiero el plan Negocio»* manda una notificación CoDi mensual a la cuenta de quien opera el servicio (`ZALDO_BILLING_OWNER`), y el plan se activa cuando el banco confirma el pago (`src/planes.ts`). Al llegar al tope, Zaldo avisa y no corta ningún cobro.
+
 <br>
 
 ## Seguridad
@@ -181,7 +207,7 @@ La conciliación cruza por `metadata.chargeId` y señala cuatro descuadres: paga
 
 ## Hot-publish sin redeploy
 
-En producción Zaldo vive dentro de otro servidor, en [zaldo.ih0st.app](https://zaldo.ih0st.app). Ni el bot ni la landing necesitan un push o un deploy de ese servidor para actualizarse.
+En producción Zaldo vive dentro de otro servidor, en [zaldo.ih0st.dev](https://zaldo.ih0st.dev). Ni el bot ni la landing necesitan un push o un deploy de ese servidor para actualizarse.
 
 **`ZaldoCore`: el bot en un solo archivo**
 
@@ -195,7 +221,7 @@ npm run zaldo:rollback    # vuelve a la versión anterior
 
 1. `scripts/publish-core.ts` corre la suite de pruebas. Si falla, no publica.
 2. `scripts/bundle-core.ts` empaqueta con `esbuild` un único archivo sin dependencia de `node_modules` y calcula su sha256.
-3. Lo sube a `https://zaldo.ih0st.app/zaldo/core` con el header `x-zaldo-sha256`, autenticado con `ZALDO_CORE_TOKEN`.
+3. Lo sube a `https://zaldo.ih0st.dev/zaldo/core` con el header `x-zaldo-sha256`, autenticado con `ZALDO_CORE_TOKEN`.
 4. El servidor comprueba el hash, carga el paquete y lo cambia en caliente, sin reiniciar. El libro de cobros, el catálogo y el fiado siguen igual.
 
 > `ZALDO_CORE_TOKEN` permite ejecutar código en el servidor. Trátalo como una contraseña: va en `.env`, nunca en git.
@@ -223,7 +249,7 @@ npm run admin:hash -- tu-usuario  # opcional: genera ADMIN_USERS y ADMIN_SESSION
 npm run pey:test-account          # opcional: cuenta de pruebas de Pey (lee la nota de abajo)
 
 npm run dev                       # tsx watch src/index.ts
-npm test                          # las 15 suites
+npm test                          # las 16 suites
 npm run typecheck                 # tsc --noEmit
 ```
 
@@ -285,9 +311,9 @@ WhatsApp y Pey tienen que poder llegar al servidor por HTTPS:
 | Variable | Default | Para qué |
 |---|---|---|
 | `ZALDO_PUBLISH_TOKEN` | vacío | Autoriza `landing:publish` y `landing:watch`. |
-| `ZALDO_PUBLISH_URL` | `https://zaldo.ih0st.app/zaldo/site` | Destino de la landing. |
+| `ZALDO_PUBLISH_URL` | `https://zaldo.ih0st.dev/zaldo/site` | Destino de la landing. |
 | `ZALDO_CORE_TOKEN` | vacío | Autoriza `zaldo:publish`. 32 caracteres o más. |
-| `ZALDO_CORE_URL` | `https://zaldo.ih0st.app/zaldo/core` | Destino del bot. |
+| `ZALDO_CORE_URL` | `https://zaldo.ih0st.dev/zaldo/core` | Destino del bot. |
 
 </details>
 
@@ -362,6 +388,6 @@ Zaldo/
 
 Hecho por el equipo de **Zaldo** para **Hackatón México 2026**.
 
-[Repositorio](https://github.com/LuisandovalU/Zaldo) &nbsp;·&nbsp; [Chat demo en WhatsApp](https://wa.me/525649774094?text=Hola%20Zaldo) &nbsp;·&nbsp; [zaldo.ih0st.app](https://zaldo.ih0st.app)
+[Repositorio](https://github.com/LuisandovalU/Zaldo) &nbsp;·&nbsp; [Chat demo en WhatsApp](https://wa.me/525649774094?text=Hola%20Zaldo) &nbsp;·&nbsp; [zaldo.ih0st.dev](https://zaldo.ih0st.dev)
 
 </div>

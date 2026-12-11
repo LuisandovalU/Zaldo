@@ -1,12 +1,12 @@
 /**
- * Publica landing/ en zaldo.ih0st.app sin push ni deploy.
+ * Publica landing/ en zaldo.ih0st.dev sin push ni deploy.
  *
  *   npm run landing:publish   → sube la carpeta una vez
  *   npm run landing:watch     → sube otra vez cada que guardas un archivo
  *
  * Necesita en .env (o en el entorno):
- *   ZALDO_PUBLISH_TOKEN  el mismo valor que tiene el servidor de ih0st.app
- *   ZALDO_PUBLISH_URL    opcional; por defecto https://zaldo.ih0st.app/zaldo/site
+ *   ZALDO_PUBLISH_TOKEN  el mismo valor que tiene el servidor de ih0st.dev
+ *   ZALDO_PUBLISH_URL    opcional; por defecto https://zaldo.ih0st.dev/zaldo/site
  *
  * Cada publicación reemplaza el sitio entero: lo que borres aquí deja de servirse.
  */
@@ -20,7 +20,7 @@ const EXTENSIONS = /\.(html|css|m?js|json|txt|xml|svg|png|jpe?g|gif|webp|avif|ic
 
 loadEnvFile();
 const token = process.env.ZALDO_PUBLISH_TOKEN?.trim() ?? "";
-const target = process.env.ZALDO_PUBLISH_URL?.trim() || "https://zaldo.ih0st.app/zaldo/site";
+const target = process.env.ZALDO_PUBLISH_URL?.trim() || "https://zaldo.ih0st.dev/zaldo/site";
 const watching = process.argv.includes("--watch");
 
 if (!token) {

@@ -61,6 +61,6 @@ test("lo que ya trae formato, y los enlaces, no se tocan", () => {
   // El modelo escribió negritas de markdown: quedan como las de WhatsApp, sin anidar asteriscos.
   assert.equal(whatsappStyle("Te quedan **$200.00** del tope de hoy."), "Te quedan *$200.00* del tope de hoy.");
   assert.equal(whatsappStyle("Va: *Ana* te debe $300.00."), "Va: *Ana* te debe $300.00.");
-  const link = "https://zaldo.ih0st.app/cuenta?t=abc_def_ghi&monto=$5";
+  const link = "https://zaldo.ih0st.dev/cuenta?t=abc_def_ghi&monto=$5";
   assert.equal(whatsappStyle(`Registra tu cuenta aquí:\n${link}\nVale 30 minutos.`), `Registra tu cuenta aquí:\n${link}\nVale 30 minutos.`);
 });
