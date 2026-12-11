@@ -14,12 +14,14 @@ import { readdirSync, readFileSync, statSync, watch } from "node:fs";
 import { join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadEnvFile } from "../src/envFile.js";
+import { githubIdentity } from "./github-identity.js";
 
 const ROOT = fileURLToPath(new URL("../landing/", import.meta.url));
 const EXTENSIONS = /\.(html|css|m?js|json|txt|xml|svg|png|jpe?g|gif|webp|avif|ico|woff2?|mp4|webm)$/i;
 
 loadEnvFile();
-const token = process.env.ZALDO_PUBLISH_TOKEN?.trim() ?? "";
+// En la Action de publicar no hay token: va la identidad de GitHub (scripts/github-identity.ts).
+const token = process.env.ZALDO_PUBLISH_TOKEN?.trim() || (await githubIdentity()) || "";
 const target = process.env.ZALDO_PUBLISH_URL?.trim() || "https://zaldo.ih0st.dev/zaldo/site";
 const watching = process.argv.includes("--watch");
 

@@ -1,0 +1,36 @@
+# Cada 10 minutos revisa que Zaldo esté vivo y con WhatsApp conectado. Si no,
+# la ejecución falla y GitHub le manda un correo al dueño del repo. Es el
+# respaldo del aviso por Telegram que manda el propio servidor: este también
+# avisa cuando el servidor entero no contesta. Solo corre en el repo privado
+# del dueño (TORO404DEV/zaldo-deploy).
+name: Monitor Zaldo
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  revisar:
+    if: github.repository == 'TORO404DEV/zaldo-deploy'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Zaldo contesta y WhatsApp está conectado
+        run: |
+          # Dos intentos separados: un parpadeo de red o un deploy en curso no es una caída.
+          for i in 1 2; do
+            body=$(curl -fsS --max-time 20 https://zaldo.ih0st.dev/health || true)
+            echo "$body"
+            if echo "$body" | grep -q '"ok":true' && echo "$body" | grep -q '"wa":"open"'; then exit 0; fi
+            [ "$i" = 1 ] && sleep 90
+          done
+          if echo "$body" | grep -q '"ok":true'; then
+            echo "::error::Zaldo contesta pero WhatsApp no está conectado. El link para escanear el QR llegó al chat de alertas de Telegram."
+          else
+            echo "::error::zaldo.ih0st.dev no contesta."
+          fi
+          exit 1

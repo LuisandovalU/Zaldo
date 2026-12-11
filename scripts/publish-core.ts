@@ -8,6 +8,8 @@
  *
  * Necesita en .env (o en el entorno):
  *   ZALDO_CORE_TOKEN  el mismo valor que tiene el servidor de ih0st.dev
+ *                     (en la Action de publicar no hace falta: usa la identidad de GitHub,
+ *                     ver scripts/github-identity.ts)
  *   ZALDO_CORE_URL    opcional; por defecto https://zaldo.ih0st.dev/zaldo/core
  *
  * OJO: quien tenga ese token puede ejecutar código en el servidor. Guárdalo
@@ -17,11 +19,12 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { loadEnvFile } from "../src/envFile.js";
 import { bundleCore } from "./bundle-core.js";
+import { githubIdentity } from "./github-identity.js";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 
 loadEnvFile();
-const token = process.env.ZALDO_CORE_TOKEN?.trim() ?? "";
+const token = process.env.ZALDO_CORE_TOKEN?.trim() || (await githubIdentity()) || "";
 const target = process.env.ZALDO_CORE_URL?.trim() || "https://zaldo.ih0st.dev/zaldo/core";
 const args = process.argv.slice(2);
 

@@ -359,6 +359,15 @@ export function createZaldo(host: CoreHost): ZaldoCore {
     }
   }
 
+  function whatsappState(): string {
+    try {
+      const info = JSON.parse(readFileSync(join(dataDir, "zaldo-wa.json"), "utf8")) as Record<string, unknown>;
+      return String(info.state || "starting");
+    } catch {
+      return "starting";
+    }
+  }
+
   function linkPage(): CoreReply {
     let state = "starting";
     let detail = "";
@@ -514,7 +523,8 @@ export function createZaldo(host: CoreHost): ZaldoCore {
   async function handle(request: CoreRequest): Promise<CoreReply> {
     const { method, path } = request;
     if (method === "GET") {
-      if (path === "/health") return json(200, { ok: true, build: CORE_BUILD });
+      // wa: si WhatsApp está conectado ("open"). Lo mira el monitor; nada privado.
+      if (path === "/health") return json(200, { ok: true, build: CORE_BUILD, wa: whatsappState() });
       if (path === "/vincular") return linkPage();
       if (path === "/zaldo/qr.png") {
         const file = join(dataDir, "zaldo-qr.png");
