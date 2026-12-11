@@ -61,6 +61,8 @@ export interface Charge {
   bankAccountId?: string;
   /** Es el pago de una membresía de Zaldo: quien lo paga (payerPhone) tiene ese plan al caer. */
   membership?: PlanId;
+  /** Lo pidió quien paga desde la página del mostrador (/p/...), no quien cobra. */
+  counter?: boolean;
 }
 
 export type Frequency = "semanal" | "quincenal" | "mensual";

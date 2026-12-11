@@ -8,6 +8,7 @@ import type { AppConfig } from "./config.js";
 import {
   ackInbound,
   applyPeyEvent,
+  counterPush,
   handleInbound,
   reconcilePending,
   releaseInbound,
@@ -17,6 +18,7 @@ import {
 } from "./flows.js";
 import type { Outbound } from "./inbound.js";
 import { serveLanding } from "./landing.js";
+import { handleCounterPage, paymentReturnPage } from "./mostrador.js";
 import { verifyPeyWebhook } from "./peyWebhook.js";
 import { parseWhatsAppPayload, verifyMetaSignature, type WhatsApp } from "./whatsapp.js";
 
@@ -54,9 +56,6 @@ async function deliver(whatsapp: WhatsApp, messages: Outbound[]): Promise<void> 
   }
 }
 
-const PAGE_OK = `<!doctype html><meta charset="utf-8"><title>Zaldo</title><body style="font-family:sans-serif;padding:2rem"><h1>Listo</h1><p>Si ya pagaste, Zaldo te avisa por WhatsApp.</p>`;
-const PAGE_BACK = `<!doctype html><meta charset="utf-8"><title>Zaldo</title><body style="font-family:sans-serif;padding:2rem"><h1>Volviste</h1><p>El pago sigue pendiente. Puedes cerrar esta página.</p>`;
-
 export function createApp(deps: ServerDeps) {
   return createServer(async (req, res) => {
     try {
@@ -65,12 +64,22 @@ export function createApp(deps: ServerDeps) {
         send(res, 200, JSON.stringify({ ok: true }), "application/json");
         return;
       }
-      if (req.method === "GET" && url.pathname === "/pago/listo") {
-        send(res, 200, PAGE_OK, "text/html; charset=utf-8");
+      if (req.method === "GET" && (url.pathname === "/pago/listo" || url.pathname === "/pago/volver")) {
+        const page = paymentReturnPage(url.pathname === "/pago/listo" ? "listo" : "volver");
+        send(res, page.status, page.body, page.type);
         return;
       }
-      if (req.method === "GET" && url.pathname === "/pago/volver") {
-        send(res, 200, PAGE_BACK, "text/html; charset=utf-8");
+      if ((req.method === "GET" || req.method === "POST") && url.pathname.startsWith("/p/")) {
+        const page = await handleCounterPage(
+          {
+            store: deps.flows.store,
+            config: deps.flows.config,
+            now: deps.flows.now,
+            push: (owner, amountCents, phone) => counterPush(deps.flows, owner, amountCents, phone),
+          },
+          { method: req.method, path: url.pathname, headers: { "x-forwarded-for": String(req.headers["x-forwarded-for"] ?? req.socket.remoteAddress ?? "") }, body: () => readBody(req) },
+        );
+        send(res, page.status, page.body, page.type);
         return;
       }
       // El panel va antes de leer el cuerpo: sus rutas manejan su propio form.

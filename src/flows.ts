@@ -34,6 +34,7 @@ import {
   PLANS,
   quotaLine,
 } from "./planes.js";
+import { counterLink } from "./mostrador.js";
 import { toTenDigits } from "./phone.js";
 import {
   PeyError,
@@ -847,6 +848,8 @@ async function onText(deps: FlowDeps, owner: string, text: string): Promise<Outb
   const now = deps.now();
   const clean = text.trim().slice(0, MAX_TEXT);
   if (!clean) return [{ kind: "text", to: owner, text: "Dime cuánto cobro y a quién, o pídeme el corte." }];
+  const counter = onCounterLink(deps, owner, clean, now);
+  if (counter) return counter;
   const planned = await onPlan(deps, owner, clean, now);
   if (planned) return planned;
   const answered = await onConfirmWord(deps, owner, clean);
@@ -938,6 +941,26 @@ async function onText(deps: FlowDeps, owner: string, text: string): Promise<Outb
     return [{ kind: "choice", to: owner, text: reply, options: result.options.map((label) => ({ id: `o:${label}`, label })) }];
   }
   return [{ kind: "text", to: owner, text: reply }];
+}
+
+/** "Mi página de mostrador", "el link para el NFC": la página donde quien paga pone el monto. */
+const COUNTER_ASK =
+  /\b(p[aá]gina|link|liga|enlace|url)\s+(de|del|para(?:\s+(?:el|mi))?)\s+(mi\s+)?(mostrador|nfc|kit|cobro\s+en\s+mostrador)\b|\bp[aá]gina\s+de\s+(cobro|pago)s?\b/i;
+
+function onCounterLink(deps: FlowDeps, owner: string, clean: string, now: number): Outbound[] | null {
+  if (!COUNTER_ASK.test(clean)) return null;
+  const link = counterLink(deps.config, owner);
+  let text: string;
+  if (!link) text = "La página del mostrador todavía no está disponible en este servidor.";
+  else if (!ownBank(deps.store, owner)) {
+    text =
+      'Tu página de mostrador se activa en cuanto tengas tu cuenta registrada y activa: así cada pago cae directo en tu banco. Escríbeme "registrar mi cuenta".';
+  } else {
+    text = `Tu página de mostrador:\n${link}\n\nQuien la abre escribe cuánto te va a pagar y su celular, y le llega la solicitud CoDi a la app de su banco. Cada pago te lo aviso aquí. Es la que va en el NFC del kit; también la puedes compartir o pegar en tus redes.`;
+  }
+  remember(deps.store, owner, "user", clean, now);
+  remember(deps.store, owner, "assistant", text, now);
+  return [{ kind: "text", to: owner, text }];
 }
 
 /**
@@ -1372,15 +1395,19 @@ export function takeExpired(store: Store, now: number): { owner: string; text: s
       (charge) =>
         charge.status === "pending" && charge.expiresAt !== null && charge.expiresAt <= now && !charge.expiryNotified,
     );
-  return due.map((charge) => {
+  const notices: { owner: string; text: string }[] = [];
+  for (const charge of due) {
     store.updateCharge({ ...charge, status: "expired", expiryNotified: true });
+    // Lo pidió quien paga desde la página del mostrador: si no lo aceptó, a quien cobra no le importa.
+    if (charge.counter) continue;
     const to =
       charge.payerName === PAYER_SELF ? "" : charge.payerName === PAYER_OPEN ? "" : ` a ${charge.payerName}`;
     const what = charge.openAmount ? "El cobro de monto abierto" : `El cobro de ${formatMxn(charge.amountCents)}`;
     const text = `${what}${to}${conceptTail(charge)} venció sin pagarse. Dime "repítelo" y lo mando otra vez.`;
     remember(store, charge.owner, "assistant", text, now);
-    return { owner: charge.owner, text };
-  });
+    notices.push({ owner: charge.owner, text });
+  }
+  return notices;
 }
 
 /** Cobros recurrentes seguidos sin pagar antes de pausarlo solo: nadie recibe cobros que ya no quiere. */
@@ -1480,4 +1507,85 @@ export async function runRecurring(deps: FlowDeps): Promise<{ owner: string; tex
     }
   }
   return notices;
+}
+
+/** Solicitudes que la página del mostrador deja salir por hora a un mismo negocio. */
+const COUNTER_PER_HOUR = 40;
+/** Solicitudes sin pagar que aguanta un mismo celular en 24 h desde el mostrador. */
+const COUNTER_UNPAID_PER_PHONE = 3;
+/** El concepto con el que llega a la app del banco de quien paga. */
+export const COUNTER_CONCEPT = "Pago en mostrador";
+
+export type CounterResult = { ok: true; expirationSec: number } | { ok: false; error: string };
+
+/**
+ * La página del mostrador (/p/...): quien paga escribe el monto y su celular, y
+ * le llega la notificación CoDi. Solo con la cuenta propia de quien cobra
+ * activa, para que el dinero caiga en su banco y no en la cuenta de pruebas.
+ * Lo que pide quien paga se frena igual que un cobro normal: tope del día,
+ * cobros sin pagar a un mismo celular y un tope por hora contra el abuso.
+ */
+export async function counterPush(deps: FlowDeps, owner: string, amountCents: number, phone: string): Promise<CounterResult> {
+  const now = deps.now();
+  const store = deps.store;
+  if (!ownBank(store, owner)) return { ok: false, error: "Este negocio todavía no recibe pagos desde aquí. Pídele su QR." };
+  if (!Number.isInteger(amountCents) || amountCents <= 0 || amountCents > 100_000_000) {
+    return { ok: false, error: "Escribe un monto mayor a cero." };
+  }
+  const used = store.confirmedCentsSince(owner, mexicoDayStart(now));
+  if (used + amountCents > deps.config.dailyCapCents) {
+    return { ok: false, error: "Este negocio ya llegó a su tope de cobros de hoy. Págale con su QR o de otra forma." };
+  }
+  const mine = store.listCharges(owner);
+  const unpaid = mine.filter(
+    (charge) =>
+      charge.method === "push" &&
+      charge.payerPhone === phone &&
+      charge.createdAt >= now - 24 * 3_600_000 &&
+      (charge.status === "pending" || charge.status === "expired"),
+  ).length;
+  if (unpaid >= COUNTER_UNPAID_PER_PHONE) {
+    return { ok: false, error: "Ese celular ya tiene varias solicitudes sin pagar. Acepta la que te llegó, o paga con el QR del negocio." };
+  }
+  if (mine.filter((charge) => charge.counter && charge.createdAt >= now - 3_600_000).length >= COUNTER_PER_HOUR) {
+    return { ok: false, error: "Hay muchas solicitudes ahorita. Inténtalo en unos minutos o paga con el QR del negocio." };
+  }
+  const numRef = newNumRef(store.usedNumRefs());
+  const charge: Charge = {
+    id: randomUUID(),
+    owner,
+    payerName: prettyPhone(phone),
+    payerPhone: phone,
+    amountCents,
+    concept: COUNTER_CONCEPT,
+    method: "push",
+    status: "pending",
+    numRef,
+    peyTransactionId: null,
+    peyExternalId: null,
+    linkUrl: null,
+    createdAt: now,
+    confirmBy: now,
+    expiresAt: now + deps.config.pushExpirationSec * 1000,
+    paidAt: null,
+    expiryNotified: false,
+    paidNoticeSent: false,
+    counter: true,
+  };
+  store.insertCharge(charge);
+  try {
+    const sent = await sendPush(deps, charge, numRef, deps.config.pushExpirationSec);
+    return { ok: true, expirationSec: sent.expirationSec };
+  } catch (error) {
+    logPeyError(error, charge);
+    const current = store.getCharge(charge.id) ?? charge;
+    if (current.status !== "paid") store.updateCharge({ ...current, status: "failed" });
+    const phoneIssue = error instanceof PeyError && /phone/i.test(error.message);
+    return {
+      ok: false,
+      error: phoneIssue
+        ? "Ese celular no le sirvió a CoDi: tienen que ser 10 dígitos de un número con CoDi activo en la app de tu banco."
+        : "No salió la solicitud. Inténtalo otra vez en un minuto o paga con el QR del negocio.",
+    };
+  }
 }

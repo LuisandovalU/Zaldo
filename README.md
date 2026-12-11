@@ -35,7 +35,7 @@ No hay que instalar nada ni dar de alta una cuenta para ver a Zaldo trabajar.
 3. **Pide un QR de mostrador.** *«Hazme un QR fijo para mi changarro»*. Te manda la imagen lista para imprimir; cada pago que reciba cae como una venta aparte.
 4. **Pregunta por tu caja.** *«¿Cómo voy hoy?»*, *«anota un gasto de $80 de insumos»*, *«¿qué plan tengo?»*.
 
-Sin WhatsApp a la mano, la [landing](https://zaldo.ih0st.dev) trae un demo interactivo del chat, y `npm install && npm test` corre las 16 suites con Pey y WhatsApp simulados. `GET https://zaldo.ih0st.dev/health` dice qué versión está en producción.
+Sin WhatsApp a la mano, la [landing](https://zaldo.ih0st.dev) trae un demo interactivo del chat, [zaldo.ih0st.dev/p/demo](https://zaldo.ih0st.dev/p/demo) enseña la página de mostrador tal como la ve quien paga (en la demo no se cobra nada), y `npm install && npm test` corre las 16 suites con Pey y WhatsApp simulados. `GET https://zaldo.ih0st.dev/health` dice qué versión está en producción.
 
 <br>
 
@@ -142,6 +142,7 @@ En este recorrido el modelo interviene una sola vez, en el paso 2. De ahí en ad
 | **CoDi Push** | Notificación de cobro directo a la app bancaria del cliente, con solo su celular de 10 dígitos. | `POST /codi/pn` · expira a los `360 s` |
 | **CoDi QR dinámico** | Imagen QR lista para mostrar o reenviar, generada con `qrcode` a partir del `qrString` de Pey. | `POST /codi/qr` · expira en `1 h` |
 | **QR fijo de mostrador** | No vence y recibe muchos pagos; cada uno cae como una venta aparte. También de monto abierto: quien paga escribe la cantidad. | `fixed: true` en `prepare_charge` → cobro `reusable`, sin vencimiento · `openAmount: true` |
+| **Página de mostrador (NFC)** | Cada negocio con cuenta activa tiene `/p/<ref>`: quien paga escribe el monto y su celular y le llega la notificación CoDi, que cae en la cuenta del negocio. Es la que abre la etiqueta NFC del kit. El dueño la pide con *«mi página de mostrador»*. | `src/mostrador.ts` · ref = HMAC del celular · frenos por IP, por celular, por hora y tope diario |
 | **Links de pago** | Liga de pago con CoDi o tarjeta y propina opcional. Requiere `PUBLIC_BASE_URL`. | `POST /payment-link/create` · `hasTip` · páginas `/pago/listo` y `/pago/volver` |
 | **Catálogo, tickets y descuentos** | Productos y servicios con precio unitario; ticket de varios renglones con ajustes por descuento, propina o envío. Los totales salen del catálogo, no del modelo. | `ChargeItem` en `src/store.ts` |
 | **Caja, corte y gastos** | Ventas CoDi y en efectivo, ticket promedio, lo más vendido, gastos, lo que queda y la meta del día. Hora de Ciudad de México (`UTC−6`). | `src/caja.ts` · periodos `hoy`, `ayer`, `semana`, `mes`, `mes_pasado` · 8 categorías de gasto: `insumos`, `renta`, `servicios`, `sueldos`, `transporte`, `publicidad`, `comida`, `otros` |

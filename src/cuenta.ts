@@ -100,7 +100,7 @@ export function validClabe(clabe: string): boolean {
   return (10 - (sum % 10)) % 10 === Number(clabe[17]);
 }
 
-function esc(value: string): string {
+export function esc(value: string): string {
   return value.replace(/[&<>"']/g, (ch) => `&#${ch.charCodeAt(0)};`);
 }
 
@@ -134,7 +134,7 @@ button,.btn{font:inherit;font-weight:700;border:0;border-radius:999px;padding:15
 .card b{font-family:Manrope,Inter,sans-serif;font-size:20px}
 `;
 
-function page(title: string, inner: string): string {
+export function page(title: string, inner: string): string {
   return `<!doctype html>
 <html lang="es"><head>
 <meta charset="utf-8">

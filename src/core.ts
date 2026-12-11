@@ -17,11 +17,13 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { loadConfig, type AppConfig } from "./config.js";
 import { applyBankEvent, checkAccounts, handleAccountPage, takeNewAccounts, type AccountDeps } from "./cuenta.js";
+import { handleCounterPage, paymentReturnPage, type CounterDeps } from "./mostrador.js";
 import { fileStore } from "./fileStore.js";
 import {
   ackInbound,
   applyPeyEvent,
   BUTTON_CONFIG,
+  counterPush,
   handleInbound,
   reconcilePending,
   releaseInbound,
@@ -78,8 +80,6 @@ const TEXT = "text/plain; charset=utf-8";
 const HTML = "text/html; charset=utf-8";
 const JSON_TYPE = "application/json";
 
-const PAGE_OK = `<!doctype html><meta charset="utf-8"><title>Zaldo</title><body style="font-family:sans-serif;padding:2rem"><h1>Listo</h1><p>Si ya pagaste, Zaldo te avisa por WhatsApp.</p>`;
-const PAGE_BACK = `<!doctype html><meta charset="utf-8"><title>Zaldo</title><body style="font-family:sans-serif;padding:2rem"><h1>Volviste</h1><p>El pago sigue pendiente. Puedes cerrar esta página.</p>`;
 
 /**
  * Cómo se enseñan las opciones en WhatsApp por el puente: "buttons" (botones de
@@ -337,6 +337,13 @@ export function createZaldo(host: CoreHost): ZaldoCore {
     }
   };
   const accounts: AccountDeps = { store, config, pey, now: () => Date.now(), botNumber };
+  const counter: CounterDeps = {
+    store,
+    config,
+    now: () => Date.now(),
+    botNumber,
+    push: (owner, amountCents, phone) => counterPush(flows, owner, amountCents, phone),
+  };
 
   const bridgeOk = (request: CoreRequest) => {
     return sameSecret(request.headers["x-zaldo-token"], config.whatsappVerifyToken);
@@ -543,8 +550,8 @@ export function createZaldo(host: CoreHost): ZaldoCore {
         saveOutbox();
         return json(200, { items: items.map((item) => ({ ...item, text: whatsappStyle(item.text) })) });
       }
-      if (path === "/pago/listo") return reply(200, PAGE_OK, HTML);
-      if (path === "/pago/volver") return reply(200, PAGE_BACK, HTML);
+      if (path === "/pago/listo") return paymentReturnPage("listo", botNumber);
+      if (path === "/pago/volver") return paymentReturnPage("volver", botNumber);
       if (path === "/webhooks/whatsapp") {
         const challenge = request.query["hub.challenge"] ?? "";
         const ok =
@@ -556,6 +563,9 @@ export function createZaldo(host: CoreHost): ZaldoCore {
     }
     if (path === "/cuenta" && (method === "GET" || method === "POST")) {
       return handleAccountPage(accounts, request);
+    }
+    if (path.startsWith("/p/") && (method === "GET" || method === "POST")) {
+      return handleCounterPage(counter, request);
     }
     if (method === "POST") {
       if (path === "/zaldo/bridge/inbound") return bridgeInbound(request);
