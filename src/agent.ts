@@ -42,6 +42,7 @@ import { cancelRecurrings, recurringLines, resumeRecurring, updateRecurring } fr
 import { chargeViolation, looksLikeInstruction, looksSensitive, plausiblePhone } from "./reglas.js";
 import type { PeyBankAccount, PeyTransaction } from "./pey.js";
 import { toTenDigits } from "./phone.js";
+import { planStatusLine } from "./planes.js";
 import {
   fold,
   Store,
@@ -2145,6 +2146,7 @@ async function accountText(
   }
   const left = Math.max(0, config.dailyCapCents - store.confirmedCentsSince(owner, mexicoDayStart(now)));
   lines.push(`Tope de cobros de hoy: te quedan ${formatMxn(left)} de ${formatMxn(config.dailyCapCents)}.`);
+  lines.push(planStatusLine(store, owner, now));
   return lines.join("\n");
 }
 

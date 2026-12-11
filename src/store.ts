@@ -1,3 +1,5 @@
+import type { PlanId } from "./planes.js";
+
 export type ChargeMethod = "push" | "qr" | "link";
 
 export type ChargeStatus =
@@ -57,6 +59,8 @@ export interface Charge {
   recurringId?: string;
   /** La cuenta propia de quien cobra a la que se mandó este cobro, si tiene una activa. */
   bankAccountId?: string;
+  /** Es el pago de una membresía de Zaldo: quien lo paga (payerPhone) tiene ese plan al caer. */
+  membership?: PlanId;
 }
 
 export type Frequency = "semanal" | "quincenal" | "mensual";
@@ -84,6 +88,8 @@ export interface Recurring {
   failures?: number;
   /** La fecha en que tocaba el periodo que se está reintentando: el siguiente no se recorre por el reintento. */
   dueAt?: number;
+  /** La renovación mensual de una membresía de Zaldo. */
+  membership?: PlanId;
 }
 
 /**
@@ -138,6 +144,10 @@ export interface Profile {
   draft?: { args: Record<string, unknown>; at: number };
   /** Ya se le explicó el modo demo al llegar. */
   onboarded?: boolean;
+  /** Se le ofreció un plan y Zaldo espera su sí para mandarle el cobro. */
+  planOffer?: { plan: PlanId; at: number };
+  /** Pidió un plan cuando aún no se cobraban: para avisarle cuando abran. */
+  planWanted?: { plan: PlanId; at: number };
 }
 
 /**
@@ -290,6 +300,8 @@ export class Store {
           // Un QR abierto no tiene monto, y sus pagos los decide el cliente: no gastan el tope.
           !item.openAmount &&
           !item.parentId &&
+          // Las membresías que vende Zaldo no le gastan el tope a quien las vende.
+          !item.membership &&
           (item.status === "pending" || item.status === "paid" || item.status === "expired"),
       )
       .reduce((sum, item) => sum + item.amountCents, 0);

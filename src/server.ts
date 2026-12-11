@@ -161,6 +161,7 @@ export function createApp(deps: ServerDeps) {
         if (notice) {
           try {
             await deps.whatsapp.sendText(notice.owner, notice.text);
+            for (const extra of notice.also ?? []) await deps.whatsapp.sendText(extra.owner, extra.text);
             const current = deps.flows.store.getCharge(notice.chargeId);
             if (current) deps.flows.store.updateCharge({ ...current, paidNoticeSent: true });
           } catch (error) {
@@ -190,6 +191,7 @@ export function startSweeper(deps: FlowDeps, whatsapp: WhatsApp, auth?: AuthServ
         // Primero se le pregunta a Pey: un cobro ya pagado no se da por vencido.
         for (const paid of await reconcilePending(deps)) {
           await whatsapp.sendText(paid.owner, paid.text);
+          for (const extra of paid.also ?? []) await whatsapp.sendText(extra.owner, extra.text);
           const current = deps.store.getCharge(paid.chargeId);
           if (current) deps.store.updateCharge({ ...current, paidNoticeSent: true });
         }

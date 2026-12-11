@@ -289,6 +289,7 @@ export function createZaldo(host: CoreHost): ZaldoCore {
         const freshMs = fastTurn % 4 === 0 ? 15 * 60_000 : 3 * 60_000;
         for (const paid of await reconcilePending(flows, { freshMs, max: 6 })) {
           enqueue(paid.owner, paid.text);
+          for (const extra of paid.also ?? []) enqueue(extra.owner, extra.text);
           const current = store.getCharge(paid.chargeId);
           if (current) store.updateCharge({ ...current, paidNoticeSent: true });
         }
@@ -308,6 +309,7 @@ export function createZaldo(host: CoreHost): ZaldoCore {
         // no esté configurado, y un cobro ya pagado no se da por vencido.
         for (const paid of await reconcilePending(flows)) {
           enqueue(paid.owner, paid.text);
+          for (const extra of paid.also ?? []) enqueue(extra.owner, extra.text);
           const current = store.getCharge(paid.chargeId);
           if (current) store.updateCharge({ ...current, paidNoticeSent: true });
         }
@@ -488,6 +490,7 @@ export function createZaldo(host: CoreHost): ZaldoCore {
     const notice = applyPeyEvent(store, body, Date.now());
     if (notice) {
       enqueue(notice.owner, notice.text);
+      for (const extra of notice.also ?? []) enqueue(extra.owner, extra.text);
       try {
         await whatsapp.sendText(notice.owner, notice.text);
       } catch (error) {

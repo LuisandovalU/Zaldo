@@ -26,6 +26,8 @@ export interface AppConfig {
    * pey, donde el dinero pagado no se devuelve.
    */
   testMaxCents?: number | null;
+  /** El WhatsApp de quien vende las membresías: le caen a su cuenta. Vacío: aún no se cobran. */
+  billingOwner?: string | null;
 }
 
 /** PEY_TEST_MAX_MXN: vacío apaga el modo de prueba. */
@@ -71,5 +73,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     confirmWindowMs: 15 * 60 * 1000,
     peyBankAccountId: env.PEY_BANK_ACCOUNT_ID?.trim() || null,
     testMaxCents: parseTestMax(env.PEY_TEST_MAX_MXN),
+    billingOwner: env.ZALDO_BILLING_OWNER?.trim() || null,
   };
 }

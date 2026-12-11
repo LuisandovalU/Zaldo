@@ -22,6 +22,20 @@ import { formatMxn, mexicoDayStart } from "./money.js";
 import { isAllowed } from "./phone.js";
 import { planKey } from "./recurrentes.js";
 import {
+  activateMembership,
+  billingOwner,
+  cancelMembership,
+  currentPlan,
+  MEMBERSHIP_PUSH_SEC,
+  membershipCharge,
+  offerOpen,
+  offerText,
+  planIntent,
+  PLANS,
+  quotaLine,
+} from "./planes.js";
+import { toTenDigits } from "./phone.js";
+import {
   PeyError,
   type LinkInput,
   type LinkResult,
@@ -62,6 +76,8 @@ export interface PaidNotice {
   chargeId: string;
   owner: string;
   text: string;
+  /** Otros avisos que salen con este pago: el de quien pagó su membresía, a su propio chat. */
+  also?: { owner: string; text: string }[];
 }
 
 /** Como en la guía de pey: corrección de errores M y borde de 4 módulos. */
@@ -831,6 +847,8 @@ async function onText(deps: FlowDeps, owner: string, text: string): Promise<Outb
   const now = deps.now();
   const clean = text.trim().slice(0, MAX_TEXT);
   if (!clean) return [{ kind: "text", to: owner, text: "Dime cuánto cobro y a quién, o pídeme el corte." }];
+  const planned = await onPlan(deps, owner, clean, now);
+  if (planned) return planned;
   const answered = await onConfirmWord(deps, owner, clean);
   if (answered) return answered;
   const speed = tooFast(deps.store, owner, now);
@@ -920,6 +938,92 @@ async function onText(deps: FlowDeps, owner: string, text: string): Promise<Outb
     return [{ kind: "choice", to: owner, text: reply, options: result.options.map((label) => ({ id: `o:${label}`, label })) }];
   }
   return [{ kind: "text", to: owner, text: reply }];
+}
+
+/**
+ * Los planes de Zaldo: "quiero el plan Negocio", el sí a la oferta y "cancela
+ * mi plan". Lo demás sigue su camino de siempre.
+ */
+async function onPlan(deps: FlowDeps, owner: string, clean: string, now: number): Promise<Outbound[] | null> {
+  const store = deps.store;
+  const offered = offerOpen(store, owner, now);
+  // Con una tarjeta de cobro esperando, un "sí" es para la tarjeta, no para el plan.
+  const intent = planIntent(clean, !!offered && !waitingCard(store, owner));
+  if (!intent) return null;
+  const seller = billingOwner(store, deps.config.billingOwner);
+  const { planOffer: _offer, ...profile } = store.getProfile(owner);
+  const current = currentPlan(store, owner, now).plan;
+  remember(store, owner, "user", clean, now);
+  const say = (text: string, extra: Outbound[] = []): Outbound[] => {
+    remember(store, owner, "assistant", text, now);
+    return [{ kind: "text", to: owner, text }, ...extra];
+  };
+
+  if (intent.kind === "cancel") {
+    store.setProfile(profile);
+    return say(cancelMembership(store, seller, owner, now));
+  }
+  if (intent.kind === "no") {
+    store.setProfile(profile);
+    return say(`Va, sin problema. Sigues en el plan ${current.name}; cuando quieras me dices.`);
+  }
+  if (intent.kind === "want") {
+    const plan = PLANS[intent.plan];
+    if (!seller) {
+      store.setProfile({ ...profile, planWanted: { plan: plan.id, at: now } });
+      return say(
+        `¡Va! Te anoto para el plan *${plan.name}* (${formatMxn(plan.priceCents)} al mes). En cuanto abramos los pagos te mando el cobro por aquí; mientras, sigues usando todo Zaldo.`,
+      );
+    }
+    if (toTenDigits(owner) === toTenDigits(seller)) {
+      return say("Tú eres quien vende las membresías de Zaldo: a ti no te cobro un plan.");
+    }
+    store.setProfile({ ...profile, planOffer: { plan: plan.id, at: now } });
+    const text = offerText(plan, current);
+    remember(store, owner, "assistant", text, now);
+    return [
+      {
+        kind: "choice",
+        to: owner,
+        text,
+        options: [
+          { id: "o:Sí, mándamela", label: "Sí, mándamela" },
+          { id: "o:Ahorita no", label: "Ahorita no" },
+        ],
+      },
+    ];
+  }
+
+  // Dijo que sí a la oferta.
+  store.setProfile(profile);
+  const plan = PLANS[offered ?? "negocio"];
+  const phone = toTenDigits(owner);
+  if (!seller || !phone) {
+    return say("No pude mandarte el cobro del plan desde este chat. Escríbenos y lo resolvemos.");
+  }
+  const recent = store
+    .listCharges(seller)
+    .filter((charge) => charge.membership && charge.payerPhone === phone && charge.status === "pending" && now - charge.createdAt < 24 * 60 * 60 * 1000);
+  if (recent.length >= 2) {
+    return say("Ya te mandé el cobro de tu plan hace poco: búscalo en la app de tu banco, en CoDi. Si venció, en un rato te lo mando otra vez.");
+  }
+  const charge = membershipCharge(store, seller, { owner, name: profile.name, phone }, plan.id, now);
+  const amount = formatMxn(plan.priceCents);
+  try {
+    const sent = await sendPush(deps, charge, charge.numRef ?? "", MEMBERSHIP_PUSH_SEC);
+    const who = profile.name ? `${profile.name} (${phone})` : phone;
+    const sellerText = `Membresía nueva: ${who} pidió el plan ${plan.name}. Le mandé el cobro de ${amount}; te aviso cuando caiga.`;
+    remember(store, seller, "assistant", sellerText, now);
+    return say(
+      `Listo: te llega la notificación CoDi por *${amount}* en la app de tu banco. Tienes ${minutes(sent.expirationSec)} para aceptarla. Cuando caiga, activo tu plan ${plan.name}.`,
+      [{ kind: "text", to: seller, text: sellerText }],
+    );
+  } catch (error) {
+    logPeyError(error, charge);
+    const latest = store.getCharge(charge.id) ?? charge;
+    store.updateCharge({ ...latest, status: "failed" });
+    return say(`No salió el cobro de tu plan. ${explainPeyError(error, "push")} Pídemelo otra vez en un rato.`);
+  }
 }
 
 /** Una persona, un mensaje a la vez: dos seguidos no se pisan el libro ni la conversación. */
@@ -1040,9 +1144,11 @@ function markPaid(
           : " Su fiado quedó saldado.";
     }
   }
-  const text = withGoal(store, paid.owner, paidText(paid, settled), now);
+  const text = withGoal(store, paid.owner, paidText(paid, settled), now) + quotaLine(store, paid.owner, now);
   remember(store, paid.owner, "assistant", text, now);
-  return { chargeId: paid.id, owner: paid.owner, text };
+  const activated = activateMembership(store, paid, now);
+  if (activated) remember(store, activated.owner, "assistant", activated.text, now);
+  return { chargeId: paid.id, owner: paid.owner, text, ...(activated ? { also: [activated] } : {}) };
 }
 
 /** Pagos de un QR fijo que se recuerdan para no contar el mismo dos veces. */
@@ -1088,7 +1194,7 @@ function recordFixedSale(
     qr.owner,
     `Ya cayó: ${formatMxn(sale.amountCents)} en tu QR fijo${conceptTail(sale)}. Confirmado por CoDi.`,
     now,
-  );
+  ) + quotaLine(store, qr.owner, now);
   remember(store, qr.owner, "assistant", text, now);
   return { chargeId: sale.id, owner: qr.owner, text };
 }
@@ -1334,6 +1440,7 @@ export async function runRecurring(deps: FlowDeps): Promise<{ owner: string; tex
       expiryNotified: false,
       paidNoticeSent: false,
       recurringId: plan.id,
+      ...(plan.membership ? { membership: plan.membership } : {}),
     };
     deps.store.insertCharge(charge);
     // El siguiente cae en su fecha de siempre, aunque este haya salido tarde.
