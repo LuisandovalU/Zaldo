@@ -256,7 +256,7 @@ test("con cuenta registrada: se le avisa, y al activarse cobra de verdad a su ba
   // Mientras se activa: sigue en modo de prueba, a la cuenta de pruebas.
   starts(textOf(await say(flow, calls(["prepare_charge", { amount: 150 }]), "cobra 150")), "Esta caja está en modo de prueba");
   const cent = await say(flow, calls(["prepare_charge", { amount: 0.01 }]), "cobra 0.01");
-  assert.match(textOf(cent), /Modo de prueba: el pago va a la cuenta de pruebas de pey/);
+  assert.match(textOf(cent), /Modo demo: este cobro es para que lo pagues tú y lo pruebes\. El pago va a la cuenta de pruebas de pey/);
   await say(flow, never, "sí");
   assert.equal(pey.qrs[0]?.bankAccountId, undefined, "sin cuenta propia activa, va a la del servidor");
 

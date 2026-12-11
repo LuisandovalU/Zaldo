@@ -10,6 +10,7 @@ import {
   prettyPhone,
   runAgent,
   testCapFor,
+  receivesOwn,
   type AgentServices,
   type Completer,
 } from "./agent.js";
@@ -683,9 +684,9 @@ function demoWelcome(deps: FlowDeps, owner: string, nameBefore: string | null, n
   const text = [
     `¡Mucho gusto, ${profile.name}!`,
     "",
-    `Estás en *modo demo*: puedes probar todo, con cobros de hasta *${formatMxn(cap)}*. Ese dinero va a la cuenta de pruebas de pey, no a tu banco, y no se devuelve.`,
+    `Estás en *modo demo*: puedes probar todo cobrándote a ti, con cobros de hasta *${formatMxn(cap)}*. Ese dinero va a la cuenta de pruebas de pey, no a tu banco, y no se devuelve.`,
     "",
-    "Para cobrar de verdad y recibir en tu banco, registra tu cuenta: toma un minuto.",
+    "Para cobrarle a tus clientes y recibir en tu banco, registra tu cuenta: toma un minuto.",
     "",
     "¿Cómo seguimos?",
   ].join("\n");
@@ -1454,6 +1455,15 @@ export async function runRecurring(deps: FlowDeps): Promise<{ owner: string; tex
     if (missed >= MAX_MISSED) {
       deps.store.upsertRecurring({ ...plan, active: false, missed });
       tell(plan.owner, `Pausé el cobro recurrente de ${label}: lleva ${missed} seguidos sin pagar. Si quieres retomarlo, dímelo.`);
+      continue;
+    }
+    // Sin su cuenta propia activa, el cobro a un cliente caería en una cuenta que no es suya: se pausa.
+    if (plan.payerName !== PAYER_SELF && !receivesOwn(deps.store, deps.config, plan.owner)) {
+      deps.store.upsertRecurring({ ...plan, active: false });
+      tell(
+        plan.owner,
+        `Pausé el cobro recurrente de ${label}: tu cuenta no está activa, y sin ella el dinero no caería en tu banco. Dime "registrar mi cuenta" y, cuando quede, que lo retome.`,
+      );
       continue;
     }
     // La fecha en que tocaba este periodo, aunque se esté reintentando: de ahí se cuenta el siguiente.

@@ -16,6 +16,7 @@ import {
 import type { Outbound } from "../src/inbound.js";
 import { PeyError, type PeyTransaction } from "../src/pey.js";
 import { memoryStore, type Store } from "../src/store.js";
+import { withOwnAccount } from "./cuentaPropia.js";
 
 
 /** Como assert.ok(x.startsWith(y)), pero al fallar enseña lo que llegó (y no se cuelga bajo tsx). */
@@ -154,6 +155,7 @@ function fakePey(): FakePey {
 let seq = 0;
 let clock = NOW;
 function flow(store: Store, pey: PeyPort, over: Partial<AppConfig> = {}): FlowDeps {
+  withOwnAccount(store, [OWNER], over);
   clock = NOW;
   return {
     store,
@@ -297,13 +299,18 @@ test("QR de monto abierto: quien paga pone la cantidad", async () => {
   // En modo de prueba no: no se podría topar lo que paguen, y ese dinero no se devuelve.
   const test = flow(memoryStore(), fakePey(), { testMaxCents: 100 });
   const refused = textOf(await say(test, calls(["prepare_charge", { openAmount: true }]), "un QR abierto"));
-  starts(refused, "En modo de prueba no hago QR de monto abierto");
+  starts(refused, "En modo demo no hago QR de monto abierto");
 });
 
 test("link de pago con propina", async () => {
   const store = memoryStore();
   const pey = fakePey();
-  const deps = flow(store, pey);
+  // Un negocio no hace links: el dinero de un link cae en la cuenta de la llave de pey, no en la suya.
+  const shop = flow(memoryStore(), fakePey());
+  const refused = textOf(await say(shop, calls(["prepare_charge", { amount: 500, concept: "cena", tip: true }]), "link de 500 de la cena, con propina"));
+  starts(refused, "El link de pago no lo hago: su dinero no puede llegar directo a tu cuenta");
+  // Quien vende Zaldo sí: son ventas de Zaldo y caen en su cuenta.
+  const deps = flow(store, pey, { billingOwner: OWNER });
   const card = await say(deps, calls(["prepare_charge", { amount: 500, concept: "cena", tip: true }]), "link de 500 de la cena, con propina");
   assert.match(textOf(card), /Por: link de pago, con opción de propina$/);
   const sent = textOf(await say(deps, never, "confirmar"));
@@ -465,7 +472,7 @@ test("la cuenta, la ayuda y lo que se le pide recordar", async () => {
     textOf(await say(deps, calls(["account_status", {}]))),
     "Los cobros caen en la cuenta con CLABE terminada en 5713: activa en CoDi.\nEstás en modo de prueba: máximo $1.00 por cobro. Ese dinero va a la cuenta de pruebas de pey, no a tu banco, y no se devuelve. Para recibir en tu banco dime \"registrar mi cuenta\".\nTope de cobros de hoy: te quedan $5,000.00 de $5,000.00.\nTu plan es Gratis: llevas 0 de 30 cobros pagados este mes.",
   );
-  const plain = flow(memoryStore(), fakePey());
+  const plain = flow(memoryStore(), fakePey(), { peyBankAccountId: undefined });
   assert.match(textOf(await say(plain, calls(["account_status", {}]))), /^Los cobros caen en la cuenta CoDi ligada a la llave de pey del negocio\./);
   assert.match(textOf(await say(deps, calls(["show_help", {}]))), /^Esto hago por ti:\n· Cobrar con CoDi/);
   assert.match(corteText(store, OWNER, "ayer", NOW), /^Corte de ayer/);
@@ -486,6 +493,8 @@ test("la cuenta, la ayuda y lo que se le pide recordar", async () => {
   );
   assert.equal(kept, "Va, lo tengo presente.");
   await say(deps, calls(["remember", { fact: "A Ana siempre le cobro con link" }]), "acuérdate que a Ana siempre le cobro con link");
+  // Para cobrarle a una clienta, el negocio ya registró su cuenta.
+  withOwnAccount(store, [OWNER]);
   await say(deps, calls(["prepare_charge", { amount: 0.5, payerName: "Ana", payerPhone: "5522223333" }]), "cóbrale 50 centavos a Ana 5522223333");
 
   // El modelo ve lo recordado y los últimos cobros sin que se los repitan.
@@ -728,12 +737,11 @@ test("lo que falló en chats reales: se presenta, guarda el nombre y no pierde l
   // El modelo baja el monto al tope cuando llega el celular: sigue siendo el cobro de 9000.
   const again = await say(deps, calls(["prepare_charge", { amount: 1, payerName: "Juan", payerPhone: "3312345678" }]), "su cel es 3312345678", NEW);
   starts(textOf(again), "Esta caja está en modo de prueba");
-  // Con un centavo sale la tarjeta, con todo lo que se había dicho.
-  const card = cardIn(await say(deps, calls(["prepare_charge", { amount: 0.01 }]), "Cobrar 1 centavo", NEW)).text;
-  starts(card, "Cobro por $0.01");
-  assert.match(card, /Concepto: renta/);
-  assert.match(card, /Juan · 33 1234 5678/);
-  assert.match(card, /Se repite: cada mes/);
+  // Con un centavo ya pasa el tope, pero sin cuenta propia no le cobra a un cliente: ese dinero no caería en su banco.
+  starts(
+    textOf(await say(deps, calls(["prepare_charge", { amount: 0.01 }]), "Cobrar 1 centavo", NEW)),
+    "Mientras no registres tu cuenta no hago un cobro que se repite",
+  );
   // "Un cobro de 150 en QR": el número pegado a la orden es el monto, aunque el modelo mande otro.
   await say(deps, never, "cancelar", NEW);
   starts(

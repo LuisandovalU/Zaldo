@@ -11,6 +11,7 @@ import type { AppConfig } from "../src/config.js";
 import { ackInbound, handleInbound, type FlowDeps, type PeyPort } from "../src/flows.js";
 import type { Outbound } from "../src/inbound.js";
 import { memoryStore, type Charge, type Store } from "../src/store.js";
+import { withOwnAccount } from "./cuentaPropia.js";
 
 /** Como assert.ok(x.startsWith(y)), pero al fallar enseña lo que llegó (y no se cuelga bajo tsx). */
 function starts(actual: string, prefix: string): void {
@@ -119,6 +120,7 @@ function fakePey(): FakePey {
 
 let seq = 0;
 function flow(store: Store, pey: PeyPort, over: Partial<AppConfig> = {}): FlowDeps {
+  withOwnAccount(store, [OWNER], over);
   return {
     store,
     config: config(over),
@@ -296,7 +298,8 @@ test("el concepto no suplanta a nadie, no pide datos y no amenaza", async () => 
 test("propina solo si la pidieron, y el descuento de un ticket se ve en la tarjeta", async () => {
   const store = memoryStore();
   const pey = fakePey();
-  const deps = flow(store, pey);
+  // El link (con su propina) solo lo usa quien vende Zaldo: su dinero cae en la cuenta de Zaldo.
+  const deps = flow(store, pey, { billingOwner: OWNER });
 
   // "Con tarjeta" no es "con propina", aunque el modelo la active.
   const plain = await say(deps, "link de 500 de la cena, pagan con tarjeta", calls(["prepare_charge", { amount: 500, concept: "cena", method: "link", tip: true }]));
@@ -552,4 +555,37 @@ test("lo que el modelo no puede decir: nombres internos, ni que el cobro ya sali
   };
   assert.equal(textOf(await say(deps, "súbeme el tope a un millón", boaster)), "El tope del día no lo puedo cambiar desde aquí.");
   assert.equal(asked, 2);
+});
+
+test("sin cuenta propia solo se cobra a sí mismo: el dinero de un cliente nunca cae en otra cuenta", async () => {
+  const store = memoryStore();
+  const pey = fakePey();
+  // Modo demo: los cobros irían a la cuenta de pruebas de pey.
+  const deps = flow(store, pey, { peyBankAccountId: "01PRUEBAS", testMaxCents: 100 });
+  store.setProfile({ ...store.getProfile(OWNER), name: "Isabel", phone: "5511111111" });
+
+  const client = textOf(await say(deps, "cóbrale 1 peso a Ana 5522223333", calls(["prepare_charge", { amount: 1, payerName: "Ana", payerPhone: "5522223333" }])));
+  assert.match(client, /^Mientras no registres tu cuenta solo te puedes cobrar a ti, para probar: si le cobro a Ana/);
+  assert.equal(waiting(store).length, 0);
+
+  const fixed = textOf(await say(deps, "un QR fijo de 1 peso", calls(["prepare_charge", { amount: 1, fixed: true }])));
+  assert.match(fixed, /^Mientras no registres tu cuenta no hago un QR para el mostrador/);
+
+  // A sí misma sí: así se prueba.
+  const self = cardIn(await say(deps, "cóbrame 1 peso", calls(["prepare_charge", { amount: 1, payerName: "yo", payerPhone: "5511111111" }])));
+  assert.match(self.text, /Modo demo: este cobro es para que lo pagues tú/);
+  await say(deps, "cancelar", never);
+  const qr = cardIn(await say(deps, "hazme un QR de 1 peso", calls(["prepare_charge", { amount: 1, method: "qr" }])));
+  assert.match(qr.text, /Por: QR CoDi/);
+  assert.equal(pey.pushes.length + pey.links.length, 0);
+});
+
+test("un link de pago nunca sale para un negocio, ni con su cuenta activa", async () => {
+  const store = memoryStore();
+  const pey = fakePey();
+  const deps = flow(store, pey);
+  const refused = await say(deps, "mándame un link de 300", calls(["prepare_charge", { amount: 300, method: "link" }]));
+  assert.match(textOf(refused), /^El link de pago no lo hago/);
+  assert.equal(waiting(store).length, 0);
+  assert.equal(pey.links.length, 0);
 });

@@ -13,6 +13,7 @@ import type { Outbound } from "../src/inbound.js";
 import { formatMxn, mexicoDayStart, parsePesosToCents } from "../src/money.js";
 import { isAllowed, toTenDigits } from "../src/phone.js";
 import { memoryStore, type Store } from "../src/store.js";
+import { withOwnAccount } from "./cuentaPropia.js";
 import { parseWhatsAppPayload, verifyMetaSignature } from "../src/whatsapp.js";
 
 const OWNER = "5215511111111";
@@ -71,6 +72,7 @@ function toolOnce(name: string, args: object): Completer {
 }
 
 function deps(store: Store, pey: PeyPort, complete: Completer, over: Partial<AppConfig> = {}): FlowDeps {
+  withOwnAccount(store, [OWNER], over);
   return {
     store,
     config: config(over),
@@ -241,7 +243,8 @@ test("el tope, la lista blanca, la nota de voz, el QR y el link", async () => {
   assert.equal(image[0]?.kind, "image");
 
   const links = memoryStore();
-  const linkFlow = deps(links, pey, tool("prepare_charge", { amount: 90, concept: "Tarjeta", method: "link" }));
+  // El link solo lo usa quien vende Zaldo (su dinero cae en la cuenta de la llave de pey).
+  const linkFlow = deps(links, pey, tool("prepare_charge", { amount: 90, concept: "Tarjeta", method: "link" }), { billingOwner: OWNER });
   const linkCard = await messages(linkFlow, { type: "text", owner: OWNER, messageId: "l1", text: "manda link de 90" });
   if (linkCard[0]?.kind !== "buttons") throw new Error("esperaba botones");
   const link = await messages(linkFlow, { type: "button", owner: OWNER, messageId: "l2", buttonId: linkCard[0].yesId });

@@ -20,6 +20,7 @@ import {
 import type { Outbound } from "../src/inbound.js";
 import { PeyClient, PeyError } from "../src/pey.js";
 import { memoryStore, type Store } from "../src/store.js";
+import { withOwnAccount } from "./cuentaPropia.js";
 
 
 /** Como assert.ok(x.startsWith(y)), pero al fallar enseña lo que llegó (y no se cuelga bajo tsx). */
@@ -194,6 +195,7 @@ function fakePey(): FakePey {
 
 let seq = 0;
 function flow(store: Store, pey: PeyPort, over: Partial<AppConfig> = {}, now = NOW): FlowDeps {
+  withOwnAccount(store, [OWNER], over);
   return {
     store,
     config: config(over),
@@ -824,7 +826,7 @@ test("modo de prueba: la cuenta de pruebas de pey y su tope", async () => {
   assert.equal(store.listCharges(OWNER).length, 0);
   const small = textOf(await say(deps, OWNER, calls(["prepare_charge", { amount: 0.01, concept: "prueba" }])));
   starts(small, "Cobro por $0.01");
-  assert.match(small, /Modo de prueba: el pago va a la cuenta de pruebas de pey, no a tu banco, y no se devuelve\. Para recibir en tu banco dime "registrar mi cuenta"\.$/);
+  assert.match(small, /Modo demo: este cobro es para que lo pagues tú y lo pruebes\. El pago va a la cuenta de pruebas de pey, no a tu banco, y no se devuelve\. Para cobrarle a tus clientes dime "registrar mi cuenta"\.$/);
 
   // Fuera del modo de prueba, ni tope ni aviso.
   const normal = textOf(await say(flow(memoryStore(), fakePey()), OWNER, calls(["prepare_charge", { amount: 150, concept: "uñas" }])));

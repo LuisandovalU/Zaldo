@@ -31,7 +31,7 @@ lo emite por CoDi y te avisa cuando el banco lo confirma. El dinero nunca pasa p
 No hay que instalar nada ni dar de alta una cuenta para ver a Zaldo trabajar. Si prefieres verlo primero, el [video demo](https://www.youtube.com/watch?v=rWdRKScEMC0) dura 40 segundos.
 
 1. **Escríbele.** Abre [wa.me/525649774094](https://wa.me/525649774094?text=Hola%20Zaldo) y manda *«Hola Zaldo»*. Te contesta con lo que sabe hacer.
-2. **Cóbrate un centavo.** *«Cóbrame 1 centavo»*, por texto o nota de voz. Llega la tarjeta con el desglose y los botones Confirmar y Cancelar; al confirmar te llega la notificación CoDi a la app de tu banco, y en cuanto la aceptas Zaldo te avisa «Ya cayó». Mientras no registres tu CLABE la caja está en modo de prueba y el tope por cobro es mínimo.
+2. **Cóbrate un centavo.** *«Cóbrame 1 centavo»*, por texto o nota de voz. Llega la tarjeta con el desglose y los botones Confirmar y Cancelar; al confirmar te llega la notificación CoDi a la app de tu banco, y en cuanto la aceptas Zaldo te avisa «Ya cayó». Mientras no registres tu CLABE estás en modo demo: solo te puedes cobrar a ti, con un tope mínimo. Para cobrarle a tus clientes registra tu cuenta: así cada peso cae en tu banco.
 3. **Pide un QR de mostrador.** *«Hazme un QR fijo para mi changarro»*. Te manda la imagen lista para imprimir; cada pago que reciba cae como una venta aparte.
 4. **Pregunta por tu caja.** *«¿Cómo voy hoy?»*, *«anota un gasto de $80 de insumos»*, *«¿qué plan tengo?»*.
 
@@ -58,7 +58,7 @@ CoDi ya mueve el dinero de banco a banco al instante. Zaldo lo mete al chat: pid
 | | Paso | Qué pasa de verdad |
 |:-:|---|---|
 | **1** | **Conecta tu CLABE una sola vez** | Zaldo manda un enlace HTTPS firmado y de un solo uso (`/cuenta?t=...`, vigente 30 minutos). La CLABE se captura en esa página y se entrega a Pey con `POST /bank-account`: no pasa por el chat y Zaldo no la guarda. |
-| **2** | **Pide el cobro por texto o nota de voz** | *«Cóbrale $350 a Sofi»*, *«QR fijo para mostrador»*, *«Link con propina»*, *«2 gelish a Ana»*. |
+| **2** | **Pide el cobro por texto o nota de voz** | *«Cóbrale $350 a Sofi»*, *«QR fijo para mostrador»*, *«2 gelish a Ana»*. |
 | **3** | **Confirma en un toque** | Antes de emitir cualquier cobro llega una tarjeta con el desglose, a quién le llega y dos botones: Confirmar y Cancelar. |
 | **4** | **«Ya cayó»** | El aviso sale en cuanto Pey confirma el pago, por webhook o por consulta directa a Pey, lo que ocurra primero. El dinero cae en la cuenta bancaria del dueño: Zaldo nunca concentra dinero de nadie. |
 
@@ -91,7 +91,7 @@ En este recorrido el modelo interviene una sola vez, en el paso 2. De ahí en ad
 | **Canales WhatsApp** | `src/whatsapp.ts`, `src/core.ts`, `src/botones.ts`, `src/estilo.ts` | Dos entradas equivalentes. **Meta Cloud API**: `GET /webhooks/whatsapp` (verificación) y `POST /webhooks/whatsapp` (firma `X-Hub-Signature-256`). **WhatsApp Bridge**: `POST /zaldo/bridge/inbound` recibe mensajes, botones y audios (transcritos con Whisper vía OpenRouter); `GET /zaldo/bridge/outbox` entrega avisos por long-poll; `/vincular` y `/zaldo/qr.png` enlazan el dispositivo. El proceso del puente corre en el servidor anfitrión; este repo implementa sus endpoints. |
 | **Capa conversacional** | `src/agent.ts`, `src/openrouter.ts`, `src/prompt.ts`, `src/memoria.ts` | OpenRouter con `openai/gpt-4o-mini` para conversar y `openai/whisper-large-v3` para notas de voz. 27 herramientas tipadas con JSON Schema. Memoria privada por usuario en Markdown, en cuatro secciones: Negocio, Clientes, Costumbres y Pendientes. |
 | **La caja determinista** | `src/flows.ts`, `src/reglas.ts`, `src/montos.ts`, `src/dicho.ts`, `src/caja.ts`, `src/recurrentes.ts` | Valida que cada monto salga de lo que la persona dijo, del catálogo o de un fiado apuntado. Aplica las barreras de cumplimiento. Exige confirmación con botones `c:<uuid>` / `x:<uuid>`. Controla topes y ejecuta la idempotencia de mensajes y eventos. |
-| **Pasarela CoDi** | `src/pey.ts`, `src/peyWebhook.ts`, `src/cuenta.ts` | Cliente de la API de Pey: `POST /codi/pn`, `POST /codi/qr`, `POST /payment-link/create`, `POST /bank-account`, `GET /transaction/api-key`. Cada cobro viaja con `metadata.chargeId` para poder conciliarlo después. |
+| **Pasarela CoDi** | `src/pey.ts`, `src/peyWebhook.ts`, `src/cuenta.ts` | Cliente de la API de Pey: `POST /codi/pn`, `POST /codi/qr`, `POST /bank-account`, `GET /bank-account/:id`, `GET /transaction/*` y, solo para vender las membresías de Zaldo, `POST /payment-link/create`. Cada cobro viaja con `metadata.chargeId` para poder conciliarlo después. |
 | **Sincronización y operación** | `src/core.ts`, `src/server.ts`, `src/admin/*`, `src/auth/*` | Webhook `POST /webhooks/pey` verificado con Standard Webhooks, más doble polling contra Pey, más el panel `/admin`. |
 
 **Por qué dos relojes.** Un webhook puede no llegar; un pago no puede quedarse sin aviso. `src/core.ts` corre una vuelta rápida cada `2.5 s` que le pregunta a Pey por los cobros recién emitidos (en cada vuelta durante los primeros 3 minutos; una de cada cuatro vueltas hasta los 15 minutos) y un barrido general cada `30 s` que además vence cobros, dispara los recurrentes y revisa si Banxico ya activó las cuentas nuevas.
@@ -103,7 +103,7 @@ En este recorrido el modelo interviene una sola vez, en el paso 2. De ahí en ad
 
 | Dominio | Herramienta | Para qué |
 |---|---|---|
-| **Cobros y QR** | `prepare_charge` | Arma el cobro: ticket o monto, quién paga, método (`push`, `qr`, `link`), propina, QR fijo, monto abierto o recurrencia. |
+| **Cobros y QR** | `prepare_charge` | Arma el cobro: ticket o monto, quién paga, método (`push` o `qr`), QR fijo, monto abierto o recurrencia. |
 | | `repeat_charge` | Repite un cobro anterior, a la misma persona o a otra, con otro monto o método. |
 | | `ask_choice` | Hace una pregunta con dos o tres opciones tocables. |
 | | `confirm_charge` | Confirma el cobro que está esperando. |
@@ -144,7 +144,6 @@ En este recorrido el modelo interviene una sola vez, en el paso 2. De ahí en ad
 | **QR fijo de mostrador** | No vence y recibe muchos pagos; cada uno cae como una venta aparte. También de monto abierto: quien paga escribe la cantidad. | `fixed: true` en `prepare_charge` → cobro `reusable`, sin vencimiento · `openAmount: true` |
 | **Página de mostrador (NFC)** | Cada negocio con cuenta activa tiene `/p/<ref>`: quien paga escribe el monto y su celular y le llega la notificación CoDi, que cae en la cuenta del negocio. Es la que abre la etiqueta NFC del kit. El dueño la pide con *«mi página de mostrador»*. | `src/mostrador.ts` · ref = HMAC del celular · frenos por IP, por celular, por hora y tope diario |
 | **Panel web de cada negocio** | En `/panel`, su consola: ventas del día y de 14 días, meta, cobros con búsqueda y CSV, caja por periodo (gastos, fiado, lo más vendido), clientes, catálogo editable y su plan. Se acomoda a su gusto (tarjetas, orden, color, modo oscuro) y trae al agente a un lado: la misma conversación que en WhatsApp, y un cobro se confirma igual. Se entra con *«mi panel»*. | `src/panel/` · link de un solo uso (30 min) en el fragmento `#t=` · sesión firmada de 30 días por `Authorization`, sin cookies · «cerrar en todos lados» · CSP sin scripts en línea |
-| **Links de pago** | Liga de pago con CoDi o tarjeta y propina opcional. Requiere `PUBLIC_BASE_URL`. | `POST /payment-link/create` · `hasTip` · páginas `/pago/listo` y `/pago/volver` |
 | **Catálogo, tickets y descuentos** | Productos y servicios con precio unitario; ticket de varios renglones con ajustes por descuento, propina o envío. Los totales salen del catálogo, no del modelo. | `ChargeItem` en `src/store.ts` |
 | **Caja, corte y gastos** | Ventas CoDi y en efectivo, ticket promedio, lo más vendido, gastos, lo que queda y la meta del día. Hora de Ciudad de México (`UTC−6`). | `src/caja.ts` · periodos `hoy`, `ayer`, `semana`, `mes`, `mes_pasado` · 8 categorías de gasto: `insumos`, `renta`, `servicios`, `sueldos`, `transporte`, `publicidad`, `comida`, `otros` |
 | **Fiados y deudas** | Lo que te deben (`deuda`) y lo que debes (`debo`), con abonos parciales. Si el cliente paga por CoDi, su fiado se abona solo. | `settleDebts` en `src/caja.ts` |
@@ -177,6 +176,7 @@ Zaldo emite cobros que le llegan a una persona en la app de su banco. Eso obliga
 | **Tope diario** | Tope de cobros confirmados por día. | `DAILY_CAP_MXN` (default `5000`) |
 | **Anti cobro en masa** | Máximo `3` notificaciones CoDi sin pagar al mismo celular en `24 h`. | `src/agent.ts` |
 | **Confirmación obligatoria** | Ningún cobro sale sin Confirmar. La tarjeta caduca a los `15 min`. | `src/flows.ts` |
+| **Cero concentración de fondos** | Cada peso cae en la cuenta del negocio que cobró. Sin su cuenta propia activa solo puede cobrarse a sí mismo para probar (modo demo, con tope): nada de cobros a clientes, QR fijo, monto abierto ni recurrentes, y un recurrente se pausa si la cuenta deja de estar activa. El link de pago de Pey no acepta cuenta destino, así que solo lo usa quien vende las membresías de Zaldo. Lo exigen la regla 7 del hackatón y la cláusula 5.4 de los términos de Pey. | `receivesOwn`, `linksAllowed` en `src/agent.ts` |
 | **Modo de prueba** | Tope por cobro mientras se usa la cuenta de pruebas de Pey. | `PEY_TEST_MAX_MXN` |
 | **Idempotencia** | Cada mensaje y cada evento de Pey se reclama una sola vez: un reintento no duplica cobros ni avisos. | `store.claim` |
 | **Lista blanca** | Opcional: solo los celulares listados pueden usar el bot. | `ALLOWED_PHONES` |
@@ -295,7 +295,7 @@ WhatsApp y Pey tienen que poder llegar al servidor por HTTPS:
 | `PEY_TEST_MAX_MXN` | vacío | Tope por cobro en modo de prueba. Vacío lo apaga. |
 | `ALLOWED_PHONES` | vacío | Celulares permitidos, separados por coma. Vacío acepta a quien escriba. |
 | `DAILY_CAP_MXN` | `5000` | Tope de cobros confirmados por día, en pesos. |
-| `PUBLIC_BASE_URL` | vacío | URL pública `https://`. Hace falta para el link de pago. |
+| `PUBLIC_BASE_URL` | vacío | URL pública `https://`. Hace falta para el registro de cuenta, el panel, el mostrador y el link de las membresías. |
 | `DATA_PATH` | `./data/zaldo.json` | Dónde vive el libro. |
 
 **Panel admin**

@@ -18,6 +18,7 @@ import { mexicoDayStart } from "../src/money.js";
 import { PeyError, type PeyTransaction, type PeyTransactionPage } from "../src/pey.js";
 import { cancelRecurrings, findRecurrings, recurringLines, resumeRecurring, updateRecurring } from "../src/recurrentes.js";
 import { memoryStore, type Recurring, type Store } from "../src/store.js";
+import { withOwnAccount } from "./cuentaPropia.js";
 
 /** Como assert.ok(x.startsWith(y)), pero al fallar enseña lo que llegó (y no se cuelga bajo tsx). */
 function starts(actual: string, prefix: string): void {
@@ -152,6 +153,7 @@ function fakePey(): FakePey {
 let seq = 0;
 let clock = NOW;
 function flow(store: Store, pey: PeyPort, over: Partial<AppConfig> = {}): FlowDeps {
+  withOwnAccount(store, [OWNER, OTHER], over);
   clock = NOW;
   return {
     store,
@@ -571,4 +573,17 @@ test("el tope del día cuenta lo que se mandó aunque venza sin pagarse", async 
   starts((await runRecurring(deps))[0]?.text ?? "", "No mandé el cobro recurrente de Ana ($200.00 cada mes): pasa el tope de cobros de hoy.");
   const later = store.listRecurrings(OWNER).find((entry) => entry.id === item.id);
   assert.deepEqual([later?.dueAt, later?.nextAt, pey.pushes.length], [due, clock + 6 * 3_600_000, 1]);
+});
+
+test("un cobro recurrente a un cliente se pausa si el negocio ya no tiene su cuenta activa", async () => {
+  const store = memoryStore();
+  const pey = fakePey();
+  const deps = flow(store, pey, { peyBankAccountId: "01PRUEBAS", testMaxCents: 100_000 });
+  const due = Date.parse("2026-12-14T18:00:00.000Z");
+  const first = plan(store, { nextAt: due });
+  clock = due + 30_000;
+  const notices = await runRecurring(deps);
+  starts(notices[0]?.text ?? "", "Pausé el cobro recurrente de Ana ($500.00 cada mes): tu cuenta no está activa");
+  assert.equal(store.listRecurrings(OWNER).find((item) => item.id === first.id)?.active, false);
+  assert.equal(pey.pushes.length, 0);
 });

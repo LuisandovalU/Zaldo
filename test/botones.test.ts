@@ -10,6 +10,7 @@ import { asReplies } from "../src/core.js";
 import { ackInbound, handleInbound, type FlowDeps, type PeyPort } from "../src/flows.js";
 import type { Inbound, Outbound } from "../src/inbound.js";
 import { memoryStore, type Store } from "../src/store.js";
+import { withOwnAccount, withoutAccount } from "./cuentaPropia.js";
 
 const OWNER = "5215511111111";
 const NOW = Date.parse("2026-11-14T18:00:00.000Z");
@@ -89,6 +90,7 @@ function fakePey(): PeyPort & { qrs: number[] } {
 }
 
 function flow(store: Store, pey: PeyPort): FlowDeps {
+  withOwnAccount(store, [OWNER]);
   return {
     store,
     config: config(),
@@ -154,7 +156,8 @@ test("las preguntas de la caja nunca traen más de tres opciones ni etiquetas la
   assert.equal(phone.text.startsWith("No tengo el celular de Beto."), true);
   assert.deepEqual(
     phone.options.map((option) => option.label),
-    ["Dame un QR", "Mejor por link"],
+    // El link de pago no llega a la cuenta del negocio: solo lo usa quien vende Zaldo.
+    ["Dame un QR", "Cancelar cobro"],
   );
   for (const question of [daily, phone]) {
     assert.equal(question.options.length <= 3, true);
@@ -288,11 +291,12 @@ test("quien llega dice su nombre y se le explica el modo demo, con dos caminos",
   const store = memoryStore();
   const deps = flow(store, fakePey());
   deps.config = { ...deps.config, peyBankAccountId: "acct_pruebas", testMaxCents: 100 };
+  withoutAccount(store, OWNER);
 
   await say(deps, "hola", async () => ({ content: "¡Qué onda! Soy Zaldo. ¿Cómo te llamas?", toolCalls: [] }));
   const welcome = choiceIn(await say(deps, "Alejandro", calls(["set_profile", { name: "Alejandro" }])));
   assert.equal(welcome.text.startsWith("¡Mucho gusto, Alejandro!"), true);
-  assert.match(welcome.text, /Estás en \*modo demo\*: puedes probar todo, con cobros de hasta \*\$1\.00\*/);
+  assert.match(welcome.text, /Estás en \*modo demo\*: puedes probar todo cobrándote a ti, con cobros de hasta \*\$1\.00\*/);
   assert.match(welcome.text, /¿Cómo seguimos\?$/);
   assert.deepEqual(
     welcome.options.map((option) => option.label),
@@ -327,6 +331,7 @@ test("borrar mi cuenta: pregunta una vez y deja el chat como nuevo", async () =>
   const store = memoryStore();
   const deps = flow(store, fakePey());
   deps.config = { ...deps.config, peyBankAccountId: "acct_pruebas", testMaxCents: 100 };
+  withoutAccount(store, OWNER);
   await say(deps, "Alejandro", calls(["set_profile", { name: "Alejandro" }]));
   store.setProduct({ owner: OWNER, name: "corte", priceCents: 15_000 });
   assert.equal(store.getProfile(OWNER).name, "Alejandro");

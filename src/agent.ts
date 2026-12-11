@@ -42,7 +42,7 @@ import { cancelRecurrings, recurringLines, resumeRecurring, updateRecurring } fr
 import { chargeViolation, looksLikeInstruction, looksSensitive, plausiblePhone } from "./reglas.js";
 import type { PeyBankAccount, PeyTransaction } from "./pey.js";
 import { toTenDigits } from "./phone.js";
-import { planStatusLine } from "./planes.js";
+import { billingOwner, planStatusLine } from "./planes.js";
 import {
   fold,
   Store,
@@ -91,6 +91,30 @@ export function testCapFor(store: Store, config: AppConfig, owner: string): numb
   return ownBank(store, owner) ? null : (config.testMaxCents ?? null);
 }
 
+/** Quien vende las membresías de Zaldo: sus cobros son ventas de Zaldo y caen en la cuenta de Zaldo. */
+export function sellsZaldo(store: Store, config: AppConfig, owner: string): boolean {
+  return !!config.billingOwner && billingOwner(store, config.billingOwner) === owner;
+}
+
+/**
+ * Si el dinero que cobra esta persona cae en SU cuenta. Con su cuenta propia
+ * activa, sí. Sin ella, el cobro caería en la cuenta de la llave de pey, que no
+ * es suya: por eso ahí solo se cobra a sí misma, para probar. Concentrar pagos
+ * de terceros en una cuenta propia lo prohíben las reglas del hackatón (7) y los
+ * términos de pey (5.4).
+ */
+export function receivesOwn(store: Store, config: AppConfig, owner: string): boolean {
+  return !!ownBank(store, owner) || sellsZaldo(store, config, owner);
+}
+
+/**
+ * El link de pago de pey no acepta cuenta destino: siempre cae en la cuenta de
+ * la llave. Por eso solo lo usa quien vende Zaldo; nadie más.
+ */
+export function linksAllowed(store: Store, config: AppConfig, owner: string): boolean {
+  return !!config.publicBaseUrl && sellsZaldo(store, config, owner);
+}
+
 /** Cobros sin pagar que aguanta un mismo celular en 24 h antes de frenar (nada de cobros en masa). */
 const MAX_UNPAID_PUSHES_PER_PHONE = 3;
 
@@ -135,9 +159,9 @@ const TOOLS = [
             type: "string",
             enum: ["push", "qr", "link"],
             description:
-              "push: notificación al celular de quien paga. qr: código para escanear. link: liga de pago (CoDi o tarjeta).",
+              "push: notificación al celular de quien paga. qr: código para escanear. link: no lo uses (los negocios no hacen links: su dinero no llegaría a su cuenta).",
           },
-          tip: { type: "boolean", description: "Solo con link: deja que quien paga agregue propina." },
+          tip: { type: "boolean", description: "No lo uses: la propina solo existía con link." },
           fixed: {
             type: "boolean",
             description: "QR fijo para el mostrador: no vence y recibe muchos pagos, cada uno cae como venta.",
@@ -610,6 +634,9 @@ function contextBlock(store: Store, owner: string, config: AppConfig, now: numbe
     `Clientes guardados: ${contacts || "ninguno"}.`,
     `Tope de cobros de hoy: quedan ${formatMxn(left)}.`,
     bankLine,
+    receivesOwn(store, config, owner)
+      ? ""
+      : "SIN CUENTA PROPIA: mientras no registre su cuenta solo puede cobrarse a sí misma, para probar (QR o a su celular). A un cliente no: eso lo explica prepare_charge, tú llámala igual con lo que pidió.",
     testCap
       ? `MODO DE PRUEBA: máximo ${formatMxn(testCap)} por cobro. El dinero va a la cuenta de pruebas de pey, no al banco del negocio, y no se devuelve. Dilo solo si preguntan. Ese tope lo aplica prepare_charge: tú llámala SIEMPRE con el monto exacto que dijo la persona (9000 es 9000), y nunca menciones el tope por tu cuenta, ni bajes el monto, ni pidas otro.`
       : "",
@@ -651,8 +678,11 @@ function payerLine(charge: Charge): string {
   return `Le llega a: ${charge.payerName} · ${phone}, en la app de su banco`;
 }
 
+/** El botón que lleva a registrar la cuenta propia (flows.ts lo atiende sin pasar por el modelo). */
+const REGISTER_LABEL = "Registrar mi cuenta";
+
 const TEST_NOTE =
-  'Modo de prueba: el pago va a la cuenta de pruebas de pey, no a tu banco, y no se devuelve. Para recibir en tu banco dime "registrar mi cuenta".';
+  'Modo demo: este cobro es para que lo pagues tú y lo pruebes. El pago va a la cuenta de pruebas de pey, no a tu banco, y no se devuelve. Para cobrarle a tus clientes dime "registrar mi cuenta".';
 
 /** El concepto que lleva un cobro cuando la persona no dijo ninguno. */
 export const DEFAULT_CONCEPT = "Cobro";
@@ -743,7 +773,7 @@ export interface AgentServices {
 
 const HELP = [
   "Esto hago por ti:",
-  '· Cobrar con CoDi: "cobra 150", "cóbrale 200 a Ana 5512345678", "link de 500 con propina"',
+  '· Cobrar con CoDi: "cobra 150", "cóbrale 200 a Ana 5512345678", "QR fijo para el mostrador"',
   '· Cobros que se repiten solos: "cóbrale 500 a Ana cada mes"',
   '· QR para tu mostrador: "hazme un QR fijo de 50" o "un QR abierto"',
   '· Saber si pagaron: "¿ya pagó Ana?", "mis últimos pagos"',
@@ -1172,9 +1202,9 @@ function direct(message: string, options?: string[]): { output: string; options?
   return { output: `${DIRECT}${message}`, ...(options && options.length >= 2 ? { options: options.slice(0, MAX_OPTIONS) } : {}) };
 }
 
-/** Otras formas de cobrar cuando la notificación no se puede: siempre hay QR; link si hay página pública. */
-function otherWays(config: AppConfig): string[] {
-  return config.publicBaseUrl ? ["Dame un QR", "Mejor por link"] : ["Dame un QR", "Cancelar cobro"];
+/** Otras formas de cobrar cuando la notificación no se puede: siempre hay QR; link solo para quien vende Zaldo. */
+function otherWays(links: boolean): string[] {
+  return links ? ["Dame un QR", "Mejor por link"] : ["Dame un QR", "Cancelar cobro"];
 }
 
 /** Las palabras de un texto, sin acentos ni plurales, para cotejar productos. */
@@ -1357,7 +1387,8 @@ export function prepareCharge(
   const testCap = testCapFor(store, config, owner);
   if (openAmount && testCap) {
     return direct(
-      `En modo de prueba no hago QR de monto abierto: no podría topar lo que te paguen, y ese dinero no se devuelve. Sí te hago un QR fijo de hasta ${formatMxn(testCap)}.`,
+      "En modo demo no hago QR de monto abierto: lo pagarían tus clientes y ese dinero iría a la cuenta de pruebas de pey, no a tu banco. Registra tu cuenta y te lo hago.",
+      [REGISTER_LABEL],
     );
   }
   // Más de un millón no se cobra por CoDi: se dice de una vez, sin pedir el monto otra vez.
@@ -1488,6 +1519,7 @@ export function prepareCharge(
   const wantsQr = asked === "qr" && (!verify || !(phone || name) || askedForQr(said));
   // Igual el link: "cóbrame 1 centavo" sin celular no se vuelve un link porque sí; se pregunta el celular.
   const wantsLink = asked === "link" && (!verify || /link|liga|enlace|tarjeta|propina/i.test(said.slice(-4).join(" ")));
+  const links = linksAllowed(store, config, owner);
   let method: ChargeMethod;
   if (fixed || openAmount) method = "qr";
   else if (every) method = "push";
@@ -1502,14 +1534,35 @@ export function prepareCharge(
         : "Para un cobro recurrente necesito el celular del cliente, porque cada periodo le llega la notificación a su banco. ¿A quién se lo cobro y cuál es su número de 10 dígitos?",
     );
   }
-  if (method === "link" && !config.publicBaseUrl) {
-    return { output: fail("el link de pago todavía no está disponible. Ofrece notificación CoDi o QR.") };
+  if (method === "link" && !links) {
+    return direct(
+      "El link de pago no lo hago: su dinero no puede llegar directo a tu cuenta, y en Zaldo cada peso cae en tu banco. Te hago un QR o le mando la notificación a su celular.",
+      ["Dame un QR", "A su celular"],
+    );
+  }
+  // Sin su cuenta propia activa, el cobro caería en una cuenta que no es suya: solo se cobra a sí misma, para probar.
+  if (!receivesOwn(store, config, owner)) {
+    const client = name && !self ? (isNumberLabel(name) ? "ese cliente" : name) : "tus clientes";
+    const why = "el dinero caería en la cuenta de pruebas de pey, no en tu banco";
+    if (fixed || openAmount || every) {
+      const what = every ? "un cobro que se repite" : "un QR para el mostrador";
+      return direct(
+        `Mientras no registres tu cuenta no hago ${what}: lo pagarían tus clientes y ${why}. Registra tu cuenta (toma un minuto) y te lo hago.`,
+        [REGISTER_LABEL],
+      );
+    }
+    if (method === "push" && !self && (name || phone) && !(phone && phone === mine)) {
+      return direct(
+        `Mientras no registres tu cuenta solo te puedes cobrar a ti, para probar: si le cobro a ${client}, ${why}. Registra tu cuenta (toma un minuto) y desde ahí todo cae directo en tu banco.`,
+        [REGISTER_LABEL, "Cobrarme a mí"],
+      );
+    }
   }
   if (method === "push" && !phone) {
     if (self || !name) {
-      return direct("¿A qué celular te mando la notificación? Escríbeme los 10 dígitos del que usas en la app de tu banco, o elige otra forma.", otherWays(config));
+      return direct("¿A qué celular te mando la notificación? Escríbeme los 10 dígitos del que usas en la app de tu banco, o elige otra forma.", otherWays(links));
     }
-    return direct(`No tengo el celular de ${name}. ¿Cuál es? Escríbeme sus 10 dígitos, o elige otra forma.`, otherWays(config));
+    return direct(`No tengo el celular de ${name}. ¿Cuál es? Escríbeme sus 10 dígitos, o elige otra forma.`, otherWays(links));
   }
   if (method === "push") {
     // Un celular sin nombre que no es el del dueño es de un cliente: se le llama por su número.
@@ -1539,7 +1592,7 @@ export function prepareCharge(
     if (unpaid >= MAX_UNPAID_PUSHES_PER_PHONE) {
       return direct(
         `Ese celular ya tiene ${unpaid} cobros sin pagar en las últimas 24 horas, así que no le mando otra notificación. ¿Cómo lo cobro?`,
-        otherWays(config),
+        otherWays(links),
       );
     }
     // Nada de cobros en masa: hay un tope de celulares distintos y de notificaciones por día.
@@ -1549,11 +1602,11 @@ export function prepareCharge(
       if (!phones.has(phone) && phones.size >= MAX_RECIPIENTS_PER_DAY) {
         return direct(
           `Hoy ya mandaste notificaciones a ${phones.size} celulares distintos, que es el tope del día. ¿Cómo cobro este?`,
-          otherWays(config),
+          otherWays(links),
         );
       }
       if (today.length >= MAX_PUSHES_PER_DAY) {
-        return direct(`Hoy ya salieron ${today.length} notificaciones, que es el tope del día. ¿Cómo cobro este?`, otherWays(config));
+        return direct(`Hoy ya salieron ${today.length} notificaciones, que es el tope del día. ¿Cómo cobro este?`, otherWays(links));
       }
     }
   }
