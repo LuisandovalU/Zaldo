@@ -4,7 +4,7 @@
  */
 import assert from "node:assert/strict";
 import test from "node:test";
-import { cepGuide, cepInstitutionByClabePrefix, cepInstitutionByName } from "../src/cep.js";
+import { cepGuide, cepInstitutionByClabePrefix, cepInstitutionByName, type CepQuery } from "../src/cep.js";
 import { bankName, parseReading, verifyReceipt, type ReceiptReading } from "../src/comprobante.js";
 import type { AppConfig } from "../src/config.js";
 import { _resetReceiptLimits, ackInbound, handleInbound, type FlowDeps, type PeyPort } from "../src/flows.js";
@@ -337,4 +337,88 @@ test("cada lectura cuesta: hay un tope de comprobantes por hora", async () => {
   for (let i = 0; i < 20; i++) await sendImage(deps);
   starts(textOf(await sendImage(deps)), "Ya revisé muchos comprobantes en esta hora.");
   assert.equal(deps.seen, 20);
+});
+
+test("en WhatsApp: lo que no pasó por Zaldo se busca en el CEP de Banxico, con la CLABE que da pey en el momento", async () => {
+  _resetReceiptLimits();
+  const store = memoryStore();
+  const deps = flow(store, {}, reading({ fromBank: "BBVA México", toBank: "Banorte" }));
+  const asked: CepQuery[] = [];
+  deps.pey.bankAccountClabe = async (id) => (id === "01CUENTA1111" ? "072180000000041111" : null);
+  deps.cep = async (query) => {
+    asked.push(query);
+    return {
+      kind: "found",
+      payment: {
+        date: "2026-12-11",
+        time: "13:31",
+        trackingKey: query.trackingKey,
+        amountCents: query.amountCents,
+        payerName: "MARIA LOPEZ",
+        payerBank: "BBVA MEXICO",
+        payerAccountLast4: "0005",
+        receiverBank: "BANORTE",
+        receiverAccountLast4: "1111",
+      },
+    };
+  };
+  const text = textOf(await sendImage(deps));
+  starts(text, "*Sí cayó, lo confirma Banxico.* Maria Lopez te pagó *$350.00* desde BBVA MEXICO");
+  assert.deepEqual(asked, [
+    {
+      date: "2026-12-11",
+      trackingKey: "MBAN01002612110000123",
+      emisor: "40012",
+      receptor: "40072",
+      account: "072180000000041111",
+      amountCents: 35_000,
+    },
+  ]);
+  // La CLABE completa no queda en la conversación ni en el perfil.
+  assert.ok(!JSON.stringify(store.recentTurns(OWNER)).includes("072180000000041111"));
+  assert.ok(!JSON.stringify(store.getProfile(OWNER)).includes("072180000000041111"));
+
+  // Banxico no lo tiene: se dice que no existe.
+  deps.cep = async () => ({ kind: "not_found" });
+  starts(textOf(await sendImage(deps)), "*Banxico no tiene ese pago.*");
+
+  // Banxico no contesta: queda la guía para consultarlo a mano.
+  deps.cep = async () => ({ kind: "error", message: "caído" });
+  assert.match(textOf(await sendImage(deps)), /• Institución emisora: BBVA MEXICO/);
+});
+
+test("sin todo lo que Banxico pide, no se consulta: queda la guía para hacerlo a mano", async () => {
+  _resetReceiptLimits();
+  let calls = 0;
+  const cases: [string, Partial<ReceiptReading>, string | null][] = [
+    ["sin clave de rastreo", { trackingKey: null }, "072180000000041111"],
+    ["sin fecha", { date: null }, "072180000000041111"],
+    ["banco que envía desconocido", { fromBank: "Banco Raro" }, "072180000000041111"],
+    ["la captura dice otra cuenta (una tarjeta)", { toAccountLast4: "9876" }, "072180000000041111"],
+    ["pey no da la CLABE completa", {}, null],
+    ["pey da una CLABE que no es la registrada", {}, "072180000000049999"],
+    ["pey da una CLABE inválida", {}, "072180000000041110"],
+  ];
+  for (const [why, over, clabe] of cases) {
+    const store = memoryStore();
+    const deps = flow(store, {}, reading(over));
+    deps.pey.bankAccountClabe = async () => clabe;
+    deps.cep = async () => {
+      calls += 1;
+      return { kind: "not_found" };
+    };
+    starts(textOf(await sendImage(deps)), "*No lo puedo confirmar desde aquí:*");
+    assert.equal(calls, 0, why);
+  }
+  // Sin cuenta propia activa tampoco: no hay CLABE que buscar.
+  const store = memoryStore();
+  const deps = flow(store, {}, reading());
+  store.setProfile({ ...store.getProfile(OWNER), bank: undefined });
+  deps.pey.bankAccountClabe = async () => "072180000000041111";
+  deps.cep = async () => {
+    calls += 1;
+    return { kind: "not_found" };
+  };
+  await sendImage(deps);
+  assert.equal(calls, 0);
 });

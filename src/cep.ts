@@ -2,10 +2,13 @@
  * El CEP de Banxico (banxico.org.mx/cep) es la prueba oficial de que una
  * transferencia SPEI existe: si ahí no aparece, el pago no existe.
  *
- * Banxico no da una API y la consulta lleva captcha, así que Zaldo no la hace
- * por su cuenta: le deja al negocio los datos exactos, con los nombres que usa
- * el formulario de Banxico, para que la consulta le tome segundos y no
- * minutos adivinando qué banco elegir.
+ * Banxico no da una API, pero su consulta pública (valida.do y descarga.do)
+ * contesta lo mismo a Zaldo que a una persona en el navegador: si el pago
+ * existe, regresa el XML del CEP con quién pagó, desde qué banco, el monto y
+ * la hora. Zaldo lo consulta solo cuando el negocio le reenvía una captura que
+ * no pasó por sus cobros. Si la consulta no se puede (faltan datos, Banxico no
+ * contesta o llegó al límite), le deja al negocio los datos exactos para que
+ * la haga él en un minuto.
  */
 import { formatMxn } from "./money.js";
 
@@ -65,26 +68,37 @@ function plain(text: string): string {
     .trim();
 }
 
-/** El nombre que usa el CEP para un banco escrito como venga ("BBVA México", "Nu", "Banorte"). */
-export function cepInstitutionByName(name: string | null | undefined): string | null {
+/** La clave del CEP de un banco escrito como venga ("BBVA México", "Nu", "Banorte"). */
+export function cepCodeByName(name: string | null | undefined): string | null {
   if (!name) return null;
   const text = plain(name);
   if (!text) return null;
-  for (const [pattern, code] of ALIASES) if (pattern.test(text)) return CEP_INSTITUTIONS[code] ?? null;
+  for (const [pattern, code] of ALIASES) if (pattern.test(text)) return code;
   const bare = text.replace(/\b(banco|bank|mexico|s ?a|de|institucion|banca multiple)\b/g, " ").replace(/\s+/g, " ").trim();
   if (bare.length < 3) return null;
-  for (const label of Object.values(CEP_INSTITUTIONS)) {
+  for (const [code, label] of Object.entries(CEP_INSTITUTIONS)) {
     const own = plain(label);
-    if (own === bare || own.startsWith(`${bare} `) || bare.startsWith(`${own} `) || own === text) return label;
+    if (own === bare || own.startsWith(`${bare} `) || bare.startsWith(`${own} `) || own === text) return code;
   }
   return null;
 }
 
-/** El banco de una CLABE: sus 3 primeros dígitos son la clave del banco. */
-export function cepInstitutionByClabePrefix(prefix: string | null | undefined): string | null {
+/** La clave del CEP del banco de una CLABE: sus 3 primeros dígitos son la clave del banco. */
+export function cepCodeByClabePrefix(prefix: string | null | undefined): string | null {
   const digits = (prefix ?? "").replace(/\D/g, "").slice(0, 3);
   if (digits.length !== 3) return null;
-  const code = Object.keys(CEP_INSTITUTIONS).find((key) => key.endsWith(digits));
+  return Object.keys(CEP_INSTITUTIONS).find((key) => key.endsWith(digits)) ?? null;
+}
+
+/** El nombre que usa el formulario del CEP para un banco escrito como venga. */
+export function cepInstitutionByName(name: string | null | undefined): string | null {
+  const code = cepCodeByName(name);
+  return code ? (CEP_INSTITUTIONS[code] ?? null) : null;
+}
+
+/** El nombre que usa el formulario del CEP para el banco de una CLABE. */
+export function cepInstitutionByClabePrefix(prefix: string | null | undefined): string | null {
+  const code = cepCodeByClabePrefix(prefix);
   return code ? (CEP_INSTITUTIONS[code] ?? null) : null;
 }
 
@@ -117,4 +131,174 @@ export function cepGuide(input: CepGuideInput): string {
     `Si Banxico dice que no encontró la operación, ese pago de ${formatMxn(input.amountCents)} no existe: no entregues.`,
   ];
   return lines.join("\n");
+}
+
+// ── La consulta a Banxico ──────────────────────────────────────────────────
+
+export const CEP_BASE = "https://www.banxico.org.mx/cep";
+
+export interface CepQuery {
+  /** YYYY-MM-DD: el día en que se hizo el pago. */
+  date: string;
+  trackingKey: string;
+  /** Claves del catálogo del CEP (40012, 90722…). */
+  emisor: string;
+  receptor: string;
+  /** La cuenta que recibió: CLABE, tarjeta o celular. */
+  account: string;
+  amountCents: number;
+}
+
+/** Lo que dice el CEP de un pago que sí existe. */
+export interface CepPayment {
+  date: string | null;
+  time: string | null;
+  trackingKey: string | null;
+  amountCents: number | null;
+  payerName: string | null;
+  payerBank: string | null;
+  payerAccountLast4: string | null;
+  receiverBank: string | null;
+  receiverAccountLast4: string | null;
+}
+
+export type CepResult =
+  | { kind: "found"; payment: CepPayment }
+  /** SPEI tiene la orden, pero el banco que recibe todavía no confirma el abono. */
+  | { kind: "no_cep" }
+  /** El pago existió, pero el banco que recibe lo regresó. */
+  | { kind: "returned" }
+  | { kind: "not_found" }
+  | { kind: "limit" }
+  | { kind: "error"; message: string };
+
+export type CepLookup = (query: CepQuery) => Promise<CepResult>;
+
+const NOT_FOUND = [
+  "El SPEI no ha recibido una orden de pago que cumpla con el criterio de búsqueda especificado",
+  "No se encontró ningún pago con la información proporcionada",
+  "Operación no encontrada",
+];
+const NO_CEP = "Con la información proporcionada se identificó el siguiente pago";
+
+function decodeEntities(text: string): string {
+  const named: Record<string, string> = {
+    amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ",
+    aacute: "á", eacute: "é", iacute: "í", oacute: "ó", uacute: "ú", ntilde: "ñ",
+    Aacute: "Á", Eacute: "É", Iacute: "Í", Oacute: "Ó", Uacute: "Ú", Ntilde: "Ñ", uuml: "ü",
+  };
+  return text.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (whole, name: string) => {
+    if (name[0] === "#") {
+      const code = name[1]?.toLowerCase() === "x" ? parseInt(name.slice(2), 16) : parseInt(name.slice(1), 10);
+      return Number.isFinite(code) ? String.fromCodePoint(code) : whole;
+    }
+    return named[name] ?? whole;
+  });
+}
+
+function attributes(xml: string, tag: string): Record<string, string> | null {
+  const match = new RegExp(`<${tag}\\b([^>]*)>`).exec(xml);
+  if (!match?.[1]) return null;
+  const out: Record<string, string> = {};
+  for (const [, name, value] of match[1].matchAll(/([A-Za-z_][\w.-]*)="([^"]*)"/g)) {
+    if (name) out[name] = decodeEntities(value ?? "").trim();
+  }
+  return out;
+}
+
+function last4(value: string | undefined): string | null {
+  const digits = (value ?? "").replace(/\D/g, "");
+  return digits.length >= 4 ? digits.slice(-4) : null;
+}
+
+/** El XML del CEP (SPEI_Tercero), en lo que le sirve al negocio. */
+export function parseCepXml(xml: string): CepPayment | null {
+  const root = attributes(xml, "SPEI_Tercero");
+  if (!root) return null;
+  const to = attributes(xml, "Beneficiario") ?? {};
+  const from = attributes(xml, "Ordenante") ?? {};
+  const amount = Number((to.MontoPago ?? "").replace(/[,\s]/g, ""));
+  return {
+    date: /^\d{4}-\d{2}-\d{2}$/.test(root.FechaOperacion ?? "") ? (root.FechaOperacion ?? null) : null,
+    time: /^\d{2}:\d{2}/.test(root.Hora ?? "") ? (root.Hora ?? "").slice(0, 5) : null,
+    trackingKey: root.claveRastreo || null,
+    amountCents: Number.isFinite(amount) && amount > 0 ? Math.round(amount * 100) : null,
+    payerName: from.Nombre || null,
+    payerBank: from.BancoEmisor || null,
+    payerAccountLast4: last4(from.Cuenta),
+    receiverBank: to.BancoReceptor || null,
+    receiverAccountLast4: last4(to.Cuenta),
+  };
+}
+
+/** Las cookies de sesión de una respuesta, para la siguiente petición. */
+function sessionCookies(response: Response): string {
+  const headers = response.headers as Headers & { getSetCookie?: () => string[] };
+  const raw = headers.getSetCookie?.() ?? (response.headers.get("set-cookie") ?? "").split(/,(?=\s*[A-Za-z0-9_.-]+=)/);
+  return raw
+    .map((cookie) => cookie.split(";")[0]?.trim() ?? "")
+    .filter(Boolean)
+    .join("; ");
+}
+
+function limited(text: string): boolean {
+  return /excedido el n(ú|&uacute;)mero m(á|&aacute;)ximo/i.test(text);
+}
+
+/**
+ * Consulta el CEP como lo hace el formulario de banxico.org.mx/cep: valida.do
+ * dice si el pago existe y, si existe, descarga.do (con la misma sesión) da el
+ * XML firmado por Banxico.
+ */
+export function banxicoCep(fetcher: typeof fetch = fetch, base = CEP_BASE): CepLookup {
+  return async (query) => {
+    const headers = {
+      "User-Agent": "Mozilla/5.0 (compatible; Zaldo)",
+      "X-Requested-With": "XMLHttpRequest",
+      Referer: `${base}/`,
+    };
+    const form = new URLSearchParams({
+      tipoCriterio: "T",
+      fecha: query.date.split("-").reverse().join("-"),
+      criterio: query.trackingKey,
+      emisor: query.emisor,
+      receptor: query.receptor,
+      cuenta: query.account,
+      receptorParticipante: "0",
+      monto: (query.amountCents / 100).toFixed(2),
+      captcha: "c",
+      tipoConsulta: "1",
+    });
+    try {
+      const check = await fetcher(`${base}/valida.do`, {
+        method: "POST",
+        headers: { ...headers, "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8" },
+        body: form.toString(),
+        signal: AbortSignal.timeout(30_000),
+      });
+      const page = await check.text();
+      if (!check.ok) return { kind: "error", message: `valida ${check.status}` };
+      if (limited(page)) return { kind: "limit" };
+      const text = decodeEntities(page);
+      if (text.includes(NO_CEP)) return { kind: "no_cep" };
+      if (NOT_FOUND.some((message) => text.includes(message))) return { kind: "not_found" };
+      // Ojo: "operacionesDevueltas" sale en el JavaScript de toda respuesta; solo cuenta como clase de un elemento.
+      if (/class="[^"]*\boperacionesDevueltas\b/.test(page)) return { kind: "returned" };
+      if (/meta:stats=ERR/.test(page)) return { kind: "error", message: "datos incompletos" };
+
+      const cookie = sessionCookies(check);
+      const download = await fetcher(`${base}/descarga.do?formato=XML`, {
+        headers: { ...headers, ...(cookie ? { Cookie: cookie } : {}) },
+        signal: AbortSignal.timeout(30_000),
+      });
+      const xml = await download.text();
+      if (!download.ok) return { kind: "error", message: `descarga ${download.status}` };
+      if (limited(xml)) return { kind: "limit" };
+      const payment = parseCepXml(xml);
+      if (!payment) return { kind: "error", message: "sin XML" };
+      return { kind: "found", payment };
+    } catch (error) {
+      return { kind: "error", message: error instanceof Error ? error.message : "error" };
+    }
+  };
 }

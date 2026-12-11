@@ -9,14 +9,18 @@
  *   monto y hora) o en el libro de Zaldo como pagado.
  * - "Todavía no cae" si el monto es el de un cobro suyo que CoDi aún no marca
  *   como pagado: ahí está el engaño típico.
- * - "No lo puedo confirmar" si no pasó por Zaldo: dice qué leyó, las señales
- *   raras que encontró y cómo revisarlo en el CEP de Banxico. Nunca da por
+ * - Si no pasó por Zaldo, lo busca en el CEP de Banxico, la prueba oficial de
+ *   toda transferencia SPEI: "lo confirma Banxico" (con quién pagó y desde qué
+ *   banco), "Banxico no tiene ese pago", "se devolvió" o "tu banco aún no
+ *   confirma el abono".
+ * - "No lo puedo confirmar" si ni así se puede: dice qué leyó, las señales
+ *   raras y los datos exactos para consultar el CEP a mano. Nunca da por
  *   bueno lo que no puede comprobar.
  *
  * La imagen la lee un modelo con visión; lo que decide el veredicto es este
- * código, cruzando contra pey y el libro.
+ * código, cruzando contra pey, el libro y Banxico.
  */
-import { cepGuide } from "./cep.js";
+import { CEP_INSTITUTIONS, cepGuide, type CepQuery, type CepResult } from "./cep.js";
 import type { AppConfig } from "./config.js";
 import { formatMxn } from "./money.js";
 import type { PeyTransaction } from "./pey.js";
@@ -189,7 +193,7 @@ export interface VerifyInput {
   payerLabel?: (charge: Charge) => string;
 }
 
-export type VerdictKind = "real" | "alterado" | "pendiente" | "sin_confirmar" | "no_es";
+export type VerdictKind = "real" | "alterado" | "pendiente" | "devuelto" | "no_existe" | "sin_confirmar" | "no_es";
 
 export interface Verdict {
   kind: VerdictKind;
@@ -321,4 +325,91 @@ function realText(amount: string, tx: PeyTransaction): string {
     tx.trackingKey ? `clave de rastreo ${tx.trackingKey}` : null,
   ].filter(Boolean);
   return `*Sí cayó.* Ese pago de *${amount}* ya está en tu cuenta: lo confirmó CoDi${details.length ? ` ${details.join(", ")}` : ""}.`;
+}
+
+export interface CepCheck {
+  query: CepQuery;
+  result: CepResult;
+  ownLast4: string;
+}
+
+function dayText(date: string | null): string | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date ?? "");
+  if (!match) return null;
+  const months = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
+  return `${Number(match[3])} ${months[Number(match[2]) - 1] ?? ""}`.trim();
+}
+
+/** "JUAN PEREZ LOPEZ" → "Juan Perez Lopez": así lo manda Banxico, así se lee mejor. */
+function properName(name: string): string {
+  return name
+    .toLowerCase()
+    .replace(/[\u0000-\u001f<>*_~`]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 60)
+    .replace(/(^|[\s'-])(\p{L})/gu, (_, before: string, letter: string) => before + letter.toUpperCase());
+}
+
+/**
+ * Lo que dijo el CEP de Banxico, sobre el veredicto que ya había. Si Banxico
+ * no contestó (o llegó al límite de consultas), se queda el de antes.
+ */
+export function cepVerdict(base: Verdict, reading: ReceiptReading, check: CepCheck, now: number): Verdict | null {
+  const { query, result } = check;
+  const amount = formatMxn(query.amountCents);
+  switch (result.kind) {
+    case "found": {
+      const pay = result.payment;
+      if (pay.amountCents !== null && pay.amountCents !== query.amountCents) {
+        return {
+          kind: "alterado",
+          text: `*Ojo, la captura está alterada.* Banxico tiene esa transferencia, pero de *${formatMxn(pay.amountCents)}*, no de ${amount}.`,
+        };
+      }
+      const who = pay.payerName ? `${properName(pay.payerName)} te pagó` : "Te pagaron";
+      const from = pay.payerBank
+        ? ` desde ${pay.payerBank}${pay.payerAccountLast4 ? ` (cuenta terminada en ${pay.payerAccountLast4})` : ""}`
+        : "";
+      const day = dayText(pay.date ?? query.date);
+      const when = day ? ` el ${day}${pay.time ? ` a las ${pay.time}` : ""}` : "";
+      const lines = [
+        `*Sí cayó, lo confirma Banxico.* ${who} *${amount}*${from}${when}, a tu cuenta terminada en ${pay.receiverAccountLast4 ?? check.ownLast4}.`,
+        `Clave de rastreo ${pay.trackingKey ?? query.trackingKey}.`,
+      ];
+      if (base.kind === "pendiente") {
+        lines.push("", "No entró por tu cobro de CoDi sino por transferencia: ese cobro sigue abierto. Cancélalo para que no te paguen dos veces.");
+      }
+      return { kind: "real", text: lines.join("\n") };
+    }
+    case "no_cep":
+      return {
+        kind: "pendiente",
+        text: `*Todavía no está en tu cuenta.* Banxico tiene la orden de pago de *${amount}*, pero tu banco aún no confirma el abono. Espera unos minutos y reenvíame la captura antes de entregar.`,
+      };
+    case "returned":
+      return {
+        kind: "devuelto",
+        text: `*Ojo: ese pago se devolvió.* Banxico registró la transferencia de *${amount}*, pero tu banco se la regresó a quien pagó. El dinero no está en tu cuenta: no entregues.`,
+      };
+    case "not_found": {
+      const sender = CEP_INSTITUTIONS[query.emisor] ?? reading.fromBank ?? "su banco";
+      const day = query.date.split("-").reverse().join("-");
+      const lines = [
+        `*Banxico no tiene ese pago.* Busqué en el SPEI la clave de rastreo ${query.trackingKey}, por *${amount}*, de ${sender} a tu cuenta terminada en ${check.ownLast4}, del ${day}, y no existe. No entregues.`,
+      ];
+      const flags = [...redFlags(reading, check.ownLast4, now), ...reading.doubts];
+      if (flags.length) lines.push("", `Señales raras: ${flags.slice(0, 4).join("; ")}.`);
+      const at = stampOf(reading);
+      lines.push(
+        "",
+        at !== null && now - at < 20 * 60_000
+          ? "Si te pagó hace unos minutos, espera un poco y reenvíamela: a veces Banxico tarda en tenerlo."
+          : "Si en la captura la clave o el banco dicen otra cosa, revísalo tú en banxico.org.mx/cep.",
+      );
+      return { kind: "no_existe", text: lines.join("\n") };
+    }
+    default:
+      return null;
+  }
 }

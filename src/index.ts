@@ -7,6 +7,7 @@ import { fileStore } from "./fileStore.js";
 import type { FlowDeps } from "./flows.js";
 import { openRouterCompleter, transcribeWithOpenRouter } from "./openrouter.js";
 import { openRouterReceiptReader } from "./comprobante.js";
+import { banxicoCep } from "./cep.js";
 import { PeyClient } from "./pey.js";
 import { createApp, startSweeper } from "./server.js";
 import { WhatsApp } from "./whatsapp.js";
@@ -29,6 +30,7 @@ const flows: FlowDeps = {
     return transcribeWithOpenRouter(config, bytes, mime);
   },
   readReceipt: openRouterReceiptReader(config),
+  cep: config.cepEnabled === false ? undefined : banxicoCep(),
   media: (mediaId) => whatsapp.downloadMedia(mediaId),
 };
 

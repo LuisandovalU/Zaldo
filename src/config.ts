@@ -7,6 +7,8 @@ export interface AppConfig {
   transcribeModel: string;
   /** El modelo con visión que lee los comprobantes. */
   visionModel?: string;
+  /** Consultar el CEP de Banxico al revisar comprobantes (ZALDO_CEP=off lo apaga). */
+  cepEnabled?: boolean;
   peyKey: string;
   peyWebhookSecret: string;
   peyApiBase: string;
@@ -60,6 +62,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     openRouterModel: env.OPENROUTER_MODEL?.trim() || "openai/gpt-4o-mini",
     transcribeModel: env.OPENROUTER_TRANSCRIBE_MODEL?.trim() || "openai/whisper-large-v3",
     visionModel: env.OPENROUTER_VISION_MODEL?.trim() || "openai/gpt-4o-mini",
+    cepEnabled: env.ZALDO_CEP?.trim().toLowerCase() !== "off",
     peyKey: required("PEY_API_KEY", env.PEY_API_KEY),
     peyWebhookSecret: required("PEY_WEBHOOK_SECRET", env.PEY_WEBHOOK_SECRET),
     peyApiBase: (env.PEY_API_BASE?.trim() || "https://api.pey.mx").replace(/\/$/, ""),

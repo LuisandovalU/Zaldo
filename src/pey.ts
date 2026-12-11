@@ -358,6 +358,17 @@ export class PeyClient {
     };
   }
 
+  /**
+   * La CLABE completa de una cuenta, solo para consultar el CEP de Banxico al
+   * revisar un comprobante: no se guarda, no se muestra ni va al panel.
+   */
+  async bankAccountClabe(id: string): Promise<string | null> {
+    const body = await this.get(`/bank-account/${encodeURIComponent(id)}`, [404]);
+    if (body.__notFound === true) return null;
+    const clabe = (optionalString(body.clabe) ?? "").replace(/\D/g, "");
+    return clabe.length === 18 ? clabe : null;
+  }
+
   /** GET /bank-account/{id}: sirve para ver si Banxico ya activó la cuenta. */
   async bankAccount(id: string): Promise<PeyBankAccount | null> {
     const body = await this.get(`/bank-account/${encodeURIComponent(id)}`, [404]);

@@ -39,9 +39,9 @@
       <li>Tu nombre y el de tu negocio, si nos los das.</li>
       <li>Tu foto de perfil de WhatsApp, solo si tu privacidad deja verla, para mostrarla en tu panel web. Puedes quitarla o subir otra desde tu panel. No guardamos fotos de tus clientes.</li>
       <li>Tus mensajes con Zaldo y el texto de tus notas de voz.</li>
-      <li>Las capturas de comprobantes que le reenvías para revisar si un pago es real. Se leen y se descartan: queda solo la respuesta de Zaldo.</li>
+      <li>Las capturas de comprobantes que le reenvías para revisar si un pago es real. Se leen y se descartan: queda solo la respuesta de Zaldo. Si el pago no pasó por Zaldo, se busca en el CEP de Banxico con los datos del comprobante y tu CLABE.</li>
       <li>Lo que llevas en tu caja: cobros, ventas en efectivo, gastos, fiados, catálogo de productos y la lista de clientes que guardas.</li>
-      <li>De tu cuenta bancaria, solo el titular, los últimos 4 dígitos y el identificador que le da Pey. La CLABE completa se captura en una página segura y se entrega directo a Pey.</li>
+      <li>De tu cuenta bancaria, solo el titular, los últimos 4 dígitos, la clave de tu banco y el identificador que le da Pey. La CLABE completa se captura en una página segura y se entrega directo a Pey.</li>
       <li>Tu plan de Zaldo y sus pagos.</li>
     </ul>
     <h3>De las personas a las que se les cobra</h3>
@@ -68,6 +68,7 @@
           <tr><td>Meta (WhatsApp)</td><td>Recibir y mandar los mensajes</td><td>Tus mensajes con Zaldo</td></tr>
           <tr><td>Pey</td><td>Emitir los cobros CoDi y registrar tu cuenta</td><td>Monto, concepto, celular de quien paga, tu CLABE y titular</td></tr>
           <tr><td>OpenRouter y el proveedor del modelo (OpenAI)</td><td>Entender tus mensajes, convertir tus notas de voz en texto y leer los comprobantes que reenvías</td><td>Tus mensajes recientes, las notas de voz, las capturas de comprobantes y el resumen de tu caja que hace falta para contestarte</td></tr>
+          <tr><td>Banco de México (CEP)</td><td>Comprobar que la transferencia de un comprobante que reenvías existe de verdad</td><td>La fecha, la clave de rastreo, el monto y el banco que dice el comprobante, y tu CLABE</td></tr>
           <tr><td>Servicio de hospedaje</td><td>Correr Zaldo y guardar el libro de cobros</td><td>Todo lo del punto 2, cifrado en tránsito</td></tr>
         </tbody>
       </table>

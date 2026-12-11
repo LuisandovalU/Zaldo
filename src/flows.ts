@@ -14,7 +14,7 @@ import {
   type AgentServices,
   type Completer,
 } from "./agent.js";
-import type { AccountPey } from "./cuenta.js";
+import { validClabe, type AccountPey } from "./cuenta.js";
 import { frequencyLabel, goalLine, nextOccurrence, settleDebts, shortDate } from "./caja.js";
 import type { AppConfig } from "./config.js";
 import { VARIANTS } from "./botones.js";
@@ -36,7 +36,8 @@ import {
   quotaLine,
 } from "./planes.js";
 import { counterLink } from "./mostrador.js";
-import { verifyReceipt, type ReceiptReader, type ReceiptReading } from "./comprobante.js";
+import { cepVerdict, verifyReceipt, type ReceiptReader, type ReceiptReading } from "./comprobante.js";
+import { cepCodeByClabePrefix, cepCodeByName, type CepLookup, type CepQuery, type CepResult } from "./cep.js";
 import { bocinaLink, panelLink } from "./panel/acceso.js";
 import { toTenDigits } from "./phone.js";
 import {
@@ -64,6 +65,8 @@ export interface PeyPort extends AccountPey {
   /** Lo que pey registró de verdad, para "mis últimos pagos". */
   transactionsByApiKey?(nextToken?: string): Promise<PeyTransactionPage>;
   transactionsByBankAccount?(bankAccountId: string, nextToken?: string): Promise<PeyTransactionPage>;
+  /** La CLABE completa de su cuenta, solo para consultar el CEP; no se guarda. */
+  bankAccountClabe?(bankAccountId: string): Promise<string | null>;
 }
 
 export interface FlowDeps {
@@ -74,6 +77,8 @@ export interface FlowDeps {
   transcribe: (mediaId: string, mime: string) => Promise<string>;
   /** Lee la captura de un comprobante (modelo con visión). Sin él, las imágenes no se revisan. */
   readReceipt?: ReceiptReader;
+  /** Consulta el CEP de Banxico. Sin ella, el verificador da los datos para consultarlo a mano. */
+  cep?: CepLookup;
   /** Baja una imagen por su id (WhatsApp Cloud API). */
   media?: (mediaId: string) => Promise<Uint8Array>;
   now: () => number;
@@ -1201,7 +1206,7 @@ async function onImage(deps: FlowDeps, inbound: Extract<Inbound, { type: "image"
     // Sin pey no se puede dar por bueno nada: el veredicto lo dice el libro, o "no lo puedo confirmar".
     console.error("comprobante pey", error instanceof Error ? error.message : error);
   }
-  const verdict = verifyReceipt({
+  let verdict = verifyReceipt({
     store: deps.store,
     owner,
     reading,
@@ -1212,7 +1217,55 @@ async function onImage(deps: FlowDeps, inbound: Extract<Inbound, { type: "image"
     payerLabel: (charge) =>
       charge.payerName === PAYER_SELF ? "a ti" : charge.payerName === PAYER_OPEN ? "" : isNumberLabel(charge.payerName) ? `al ${charge.payerName}` : `a ${charge.payerName}`,
   });
+  // Lo que pey y el libro no confirman, lo busca en el CEP de Banxico.
+  if (reading && (verdict.kind === "sin_confirmar" || verdict.kind === "pendiente")) {
+    const check = await checkCep(deps, owner, reading);
+    if (check) verdict = cepVerdict(verdict, reading, check, now) ?? verdict;
+  }
   return say(verdict.text);
+}
+
+/**
+ * Consulta el CEP solo si tiene todo lo que Banxico pide: la fecha, la clave
+ * de rastreo, el monto, el banco que envió y la CLABE de su cuenta activa. La
+ * CLABE completa se pide a pey en el momento y no se guarda en ningún lado.
+ */
+async function checkCep(
+  deps: FlowDeps,
+  owner: string,
+  reading: ReceiptReading,
+): Promise<{ query: CepQuery; result: CepResult; ownLast4: string } | null> {
+  if (!deps.cep || !deps.pey.bankAccountClabe) return null;
+  const bank = ownBank(deps.store, owner);
+  if (!bank || !reading.date || !reading.trackingKey || reading.amountCents === null) return null;
+  if (!/^[A-Z0-9]{6,30}$/.test(reading.trackingKey)) return null;
+  // Si la captura dice que recibió otra cuenta (una tarjeta, un celular), la CLABE no sirve para buscarlo.
+  if (reading.toAccountLast4 && reading.toAccountLast4 !== bank.last4) return null;
+  const emisor = cepCodeByName(reading.fromBank);
+  if (!emisor) return null;
+  let clabe: string | null = null;
+  try {
+    clabe = await deps.pey.bankAccountClabe(bank.id);
+  } catch (error) {
+    console.error("comprobante cep pey", error instanceof Error ? error.message : error);
+    return null;
+  }
+  if (!clabe || !validClabe(clabe) || clabe.slice(-4) !== bank.last4) return null;
+  const receptor = cepCodeByClabePrefix(clabe);
+  if (!receptor) return null;
+  const query: CepQuery = {
+    date: reading.date,
+    trackingKey: reading.trackingKey,
+    emisor,
+    receptor,
+    account: clabe,
+    amountCents: reading.amountCents,
+  };
+  const result = await deps.cep(query);
+  if (result.kind === "error" || result.kind === "limit") {
+    console.error("comprobante cep", result.kind === "error" ? result.message : "límite de consultas");
+  }
+  return { query, result, ownLast4: bank.last4 };
 }
 
 export function ackInbound(store: Store, messageId: string): void {

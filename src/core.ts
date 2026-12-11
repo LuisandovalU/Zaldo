@@ -36,6 +36,7 @@ import {
 import type { Outbound } from "./inbound.js";
 import { openRouterCompleter, transcribeWithOpenRouter } from "./openrouter.js";
 import { openRouterReceiptReader } from "./comprobante.js";
+import { banxicoCep } from "./cep.js";
 import { PeyClient } from "./pey.js";
 import { verifyPeyWebhook } from "./peyWebhook.js";
 import { toTenDigits } from "./phone.js";
@@ -246,6 +247,7 @@ export function createZaldo(host: CoreHost): ZaldoCore {
     now: () => Date.now(),
     transcribe: async (mediaId, mime) => transcribeWithOpenRouter(config, await whatsapp.downloadMedia(mediaId), mime),
     readReceipt: openRouterReceiptReader(config),
+    cep: config.cepEnabled === false ? undefined : banxicoCep(),
     media: (mediaId) => whatsapp.downloadMedia(mediaId),
   };
 
