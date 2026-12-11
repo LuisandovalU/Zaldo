@@ -55,6 +55,14 @@ function parseMessage(value: unknown): Inbound | null {
     const mime = typeof audio.mime_type === "string" ? audio.mime_type : "audio/ogg";
     return { type: "audio", owner, messageId, mediaId, mime };
   }
+  if (message.type === "image") {
+    const image = asRecord(message.image);
+    const mediaId = image?.id;
+    if (!image || typeof mediaId !== "string") return null;
+    const mime = typeof image.mime_type === "string" ? image.mime_type : "image/jpeg";
+    const caption = typeof image.caption === "string" ? image.caption : "";
+    return { type: "image", owner, messageId, mediaId, mime, caption };
+  }
   if (message.type === "interactive") {
     const reply = asRecord(asRecord(message.interactive)?.button_reply);
     const buttonId = reply?.id;

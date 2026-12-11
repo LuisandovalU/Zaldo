@@ -71,6 +71,12 @@ export interface PeyTransaction {
   datePaid: number | null;
   /** metadata.chargeId: con esto cruzamos contra el libro de Zaldo. */
   chargeId: string | null;
+  /** metadata.trackingKey: la clave de rastreo de Banxico de un pago CoDi. */
+  trackingKey?: string | null;
+  /** metadata.bankCode: la clave de Banxico del banco de quien pagó. */
+  payerBankCode?: string | null;
+  /** Los últimos 4 de metadata.clabe (la cuenta de quien pagó). La CLABE completa no se guarda. */
+  payerClabeLast4?: string | null;
 }
 
 export interface PeyTransactionPage {
@@ -156,6 +162,21 @@ export function parseTransaction(value: unknown): PeyTransaction | null {
     dateCreated: epochSeconds(record.dateCreated),
     datePaid: epochSeconds(record.datePaid),
     chargeId: parseChargeId(record.metadata),
+    ...payerOf(record.metadata),
+  };
+}
+
+/** Lo que pey cuenta de quien pagó un CoDi: la clave de rastreo, su banco y el final de su cuenta. */
+function payerOf(value: unknown): Pick<PeyTransaction, "trackingKey" | "payerBankCode" | "payerClabeLast4"> {
+  const metadata = asRecord(value);
+  if (!metadata) return {};
+  const key = optionalString(metadata.trackingKey);
+  const bank = typeof metadata.bankCode === "number" ? String(metadata.bankCode) : optionalString(metadata.bankCode);
+  const clabe = typeof metadata.clabe === "string" ? metadata.clabe.replace(/\D/g, "") : "";
+  return {
+    ...(key ? { trackingKey: key.slice(0, 40) } : {}),
+    ...(bank ? { payerBankCode: bank.replace(/\D/g, "").slice(0, 6) } : {}),
+    ...(clabe.length >= 4 ? { payerClabeLast4: clabe.slice(-4) } : {}),
   };
 }
 

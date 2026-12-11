@@ -5,6 +5,8 @@ export interface AppConfig {
   openRouterKey: string;
   openRouterModel: string;
   transcribeModel: string;
+  /** El modelo con visión que lee los comprobantes. */
+  visionModel?: string;
   peyKey: string;
   peyWebhookSecret: string;
   peyApiBase: string;
@@ -57,6 +59,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     openRouterKey: required("OPENROUTER_API_KEY", env.OPENROUTER_API_KEY),
     openRouterModel: env.OPENROUTER_MODEL?.trim() || "openai/gpt-4o-mini",
     transcribeModel: env.OPENROUTER_TRANSCRIBE_MODEL?.trim() || "openai/whisper-large-v3",
+    visionModel: env.OPENROUTER_VISION_MODEL?.trim() || "openai/gpt-4o-mini",
     peyKey: required("PEY_API_KEY", env.PEY_API_KEY),
     peyWebhookSecret: required("PEY_WEBHOOK_SECRET", env.PEY_WEBHOOK_SECRET),
     peyApiBase: (env.PEY_API_BASE?.trim() || "https://api.pey.mx").replace(/\/$/, ""),

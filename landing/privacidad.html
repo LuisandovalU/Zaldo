@@ -39,6 +39,7 @@
       <li>Tu nombre y el de tu negocio, si nos los das.</li>
       <li>Tu foto de perfil de WhatsApp, solo si tu privacidad deja verla, para mostrarla en tu panel web. Puedes quitarla o subir otra desde tu panel. No guardamos fotos de tus clientes.</li>
       <li>Tus mensajes con Zaldo y el texto de tus notas de voz.</li>
+      <li>Las capturas de comprobantes que le reenvías para revisar si un pago es real. Se leen y se descartan: queda solo la respuesta de Zaldo.</li>
       <li>Lo que llevas en tu caja: cobros, ventas en efectivo, gastos, fiados, catálogo de productos y la lista de clientes que guardas.</li>
       <li>De tu cuenta bancaria, solo el titular, los últimos 4 dígitos y el identificador que le da Pey. La CLABE completa se captura en una página segura y se entrega directo a Pey.</li>
       <li>Tu plan de Zaldo y sus pagos.</li>
@@ -66,7 +67,7 @@
         <tbody>
           <tr><td>Meta (WhatsApp)</td><td>Recibir y mandar los mensajes</td><td>Tus mensajes con Zaldo</td></tr>
           <tr><td>Pey</td><td>Emitir los cobros CoDi y registrar tu cuenta</td><td>Monto, concepto, celular de quien paga, tu CLABE y titular</td></tr>
-          <tr><td>OpenRouter y el proveedor del modelo (OpenAI)</td><td>Entender tus mensajes y convertir tus notas de voz en texto</td><td>Tus mensajes recientes, las notas de voz y el resumen de tu caja que hace falta para contestarte</td></tr>
+          <tr><td>OpenRouter y el proveedor del modelo (OpenAI)</td><td>Entender tus mensajes, convertir tus notas de voz en texto y leer los comprobantes que reenvías</td><td>Tus mensajes recientes, las notas de voz, las capturas de comprobantes y el resumen de tu caja que hace falta para contestarte</td></tr>
           <tr><td>Servicio de hospedaje</td><td>Correr Zaldo y guardar el libro de cobros</td><td>Todo lo del punto 2, cifrado en tránsito</td></tr>
         </tbody>
       </table>
@@ -77,6 +78,7 @@
     <ul>
       <li><strong>Conversación:</strong> Zaldo conserva solo tus últimos 30 mensajes para entender el contexto.</li>
       <li><strong>Notas de voz:</strong> el audio se transcribe y se descarta; queda solo el texto, como un mensaje más.</li>
+      <li><strong>Capturas de comprobantes:</strong> la imagen se lee y se descarta en el momento; no se guarda.</li>
       <li><strong>Caja y cobros:</strong> mientras uses Zaldo, porque es tu historial de ventas.</li>
       <li><strong>Foto de perfil:</strong> hasta que la quites, la cambies o borres tus datos. La de WhatsApp se revisa una vez al día: si la quitas allá, se quita aquí.</li>
       <li><strong>Al borrar tus datos:</strong> se va todo, salvo los cobros que siguen esperando pago (para avisarte si caen) y el registro de tu cuenta en Pey, que se cancela directamente con Pey.</li>

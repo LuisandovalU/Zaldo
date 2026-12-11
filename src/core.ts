@@ -35,6 +35,7 @@ import {
 } from "./flows.js";
 import type { Outbound } from "./inbound.js";
 import { openRouterCompleter, transcribeWithOpenRouter } from "./openrouter.js";
+import { openRouterReceiptReader } from "./comprobante.js";
 import { PeyClient } from "./pey.js";
 import { verifyPeyWebhook } from "./peyWebhook.js";
 import { toTenDigits } from "./phone.js";
@@ -244,6 +245,8 @@ export function createZaldo(host: CoreHost): ZaldoCore {
     complete: openRouterCompleter(config),
     now: () => Date.now(),
     transcribe: async (mediaId, mime) => transcribeWithOpenRouter(config, await whatsapp.downloadMedia(mediaId), mime),
+    readReceipt: openRouterReceiptReader(config),
+    media: (mediaId) => whatsapp.downloadMedia(mediaId),
   };
 
   // Avisos que el puente de WhatsApp recoge: "ya cayó" y "venció". Viven en disco para no perderse.
@@ -445,9 +448,17 @@ export function createZaldo(host: CoreHost): ZaldoCore {
       const profile = store.getProfile(from);
       if (profile.choiceStyle !== "buttons") store.setProfile({ ...profile, choiceStyle: "buttons" });
     }
+    // Una imagen (la captura de un "ya te pagué"): la revisa el verificador de comprobantes.
+    const image = body.image && typeof body.image === "object" ? (body.image as { data?: string; mime?: string }) : null;
+    const picture =
+      image?.data && !button && /^image\/(jpeg|png|webp)$/.test(image.mime || "image/jpeg")
+        ? Buffer.from(image.data, "base64")
+        : null;
     const handled = await handleInbound(
       flows,
-      /^[cx]:[0-9a-f-]{36}$/i.test(button)
+      picture
+        ? { type: "image", owner: from, messageId, mime: image?.mime || "image/jpeg", caption: text, data: picture }
+        : /^[cx]:[0-9a-f-]{36}$/i.test(button)
         ? { type: "button", owner: from, messageId, buttonId: button }
         : // CONFIRMAR / CANCELAR escritos los resuelve handleInbound (flows.ts), igual que un botón.
           { type: "text", owner: from, messageId, text: text || (button.startsWith("o:") ? button.slice(2) : "") },

@@ -6,6 +6,7 @@ import { loadEnvFile } from "./envFile.js";
 import { fileStore } from "./fileStore.js";
 import type { FlowDeps } from "./flows.js";
 import { openRouterCompleter, transcribeWithOpenRouter } from "./openrouter.js";
+import { openRouterReceiptReader } from "./comprobante.js";
 import { PeyClient } from "./pey.js";
 import { createApp, startSweeper } from "./server.js";
 import { WhatsApp } from "./whatsapp.js";
@@ -27,6 +28,8 @@ const flows: FlowDeps = {
     const bytes = await whatsapp.downloadMedia(mediaId);
     return transcribeWithOpenRouter(config, bytes, mime);
   },
+  readReceipt: openRouterReceiptReader(config),
+  media: (mediaId) => whatsapp.downloadMedia(mediaId),
 };
 
 const authConfig = loadAuthConfig();

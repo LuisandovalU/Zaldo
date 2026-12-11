@@ -1,0 +1,282 @@
+/**
+ * El verificador de comprobantes: "¿esta captura es de un pago real?". El
+ * veredicto lo dan pey y el libro, nunca la imagen sola.
+ */
+import assert from "node:assert/strict";
+import test from "node:test";
+import { bankName, parseReading, verifyReceipt, type ReceiptReading } from "../src/comprobante.js";
+import type { AppConfig } from "../src/config.js";
+import { _resetReceiptLimits, ackInbound, handleInbound, type FlowDeps, type PeyPort } from "../src/flows.js";
+import type { Outbound } from "../src/inbound.js";
+import { parseTransaction, type PeyTransaction, type PeyTransactionPage } from "../src/pey.js";
+import { memoryStore, type Charge, type Store } from "../src/store.js";
+import { withOwnAccount } from "./cuentaPropia.js";
+
+const OWNER = "5215511111111";
+const NOW = Date.parse("2026-12-11T20:00:00.000Z"); // viernes 11 dic, 14:00 en CDMX
+const MIN = 60_000;
+const HOUR = 60 * MIN;
+
+function starts(actual: string, prefix: string): void {
+  assert.equal(actual.slice(0, prefix.length), prefix);
+}
+
+function reading(over: Partial<ReceiptReading> = {}): ReceiptReading {
+  return {
+    isReceipt: true,
+    amountCents: 35_000,
+    date: "2026-12-11",
+    time: "13:30",
+    trackingKey: "MBAN01002612110000123",
+    fromBank: "BBVA",
+    toBank: "Nu",
+    toAccountLast4: null,
+    doubts: [],
+    ...over,
+  };
+}
+
+function tx(id: string, amountCents: number, over: Partial<PeyTransaction> = {}): PeyTransaction {
+  return {
+    id,
+    status: "PAID",
+    amountCents,
+    breakdown: null,
+    currency: "MXN",
+    paymentMethod: "CODI",
+    payableType: "API_CODI_QR",
+    payableId: null,
+    description: null,
+    applicationFeeCents: 0,
+    dateCreated: NOW - 31 * MIN,
+    datePaid: NOW - 30 * MIN,
+    chargeId: null,
+    ...over,
+  };
+}
+
+function charge(over: Partial<Charge> = {}): Charge {
+  return {
+    id: `c-${Math.random()}`,
+    owner: OWNER,
+    payerName: "Ana",
+    payerPhone: "5522223333",
+    amountCents: 35_000,
+    concept: "Uñas",
+    method: "push",
+    status: "pending",
+    numRef: null,
+    peyTransactionId: null,
+    peyExternalId: null,
+    linkUrl: null,
+    createdAt: NOW - 20 * MIN,
+    confirmBy: NOW,
+    expiresAt: null,
+    paidAt: null,
+    expiryNotified: false,
+    paidNoticeSent: false,
+    ...over,
+  };
+}
+
+function verify(store: Store, read: ReceiptReading | null, payments: PeyTransaction[] = [], ownLast4: string | null = "1111") {
+  return verifyReceipt({ store, owner: OWNER, reading: read, payments, ownLast4, now: NOW, payerLabel: (c) => `a ${c.payerName}` });
+}
+
+test("lo que dice el modelo se revisa: montos, fechas, claves y dudas con la forma esperada", () => {
+  const parsed = parseReading(
+    'Aquí va: {"isReceipt": true, "amount": "1,250.50", "date": "2026-12-11", "time": "9:05", "trackingKey": "mban 0100-2612", "fromBank": "BBVA", "toBank": "*Nu*", "toAccountLast4": "****4321", "doubts": ["las letras del monto se ven distintas", 3, "<b>raro</b>"]}',
+  );
+  assert.deepEqual(parsed, {
+    isReceipt: true,
+    amountCents: 125_050,
+    date: "2026-12-11",
+    time: "09:05",
+    trackingKey: "MBAN01002612",
+    fromBank: "BBVA",
+    toBank: "Nu",
+    toAccountLast4: "4321",
+    doubts: ["las letras del monto se ven distintas", "b raro /b"],
+  });
+  assert.equal(parseReading("no es json"), null);
+  assert.equal(parseReading('{"isReceipt": true, "amount": -5}')?.amountCents, null);
+  assert.equal(bankName("40012"), "BBVA");
+  assert.equal(bankName("90638"), "Nu");
+  assert.equal(bankName("99999"), null);
+});
+
+test("de pey se guardan la clave de rastreo, el banco y solo el final de la cuenta de quien pagó", () => {
+  const parsed = parseTransaction({
+    id: "T1",
+    status: "PAID",
+    amount: 350,
+    metadata: { clabe: "012180015555554321", bankCode: 40012, accountType: 40, trackingKey: "MBAN01002612110000123", externalMetadata: { chargeId: "c1" } },
+  });
+  assert.equal(parsed?.trackingKey, "MBAN01002612110000123");
+  assert.equal(parsed?.payerBankCode, "40012");
+  assert.equal(parsed?.payerClabeLast4, "4321");
+  assert.equal(parsed?.chargeId, "c1");
+  assert.equal(JSON.stringify(parsed).includes("012180015555554321"), false);
+});
+
+test("sí cayó: la clave de rastreo está en pey, con el mismo monto", () => {
+  const verdict = verify(memoryStore(), reading(), [tx("T1", 35_000, { trackingKey: "MBAN01002612110000123", payerBankCode: "40012", payerClabeLast4: "4321" })]);
+  assert.equal(verdict.kind, "real");
+  starts(verdict.text, "*Sí cayó.* Ese pago de *$350.00* ya está en tu cuenta: lo confirmó CoDi el 11 dic a las 13:30, desde BBVA (cuenta terminada en 4321), clave de rastreo MBAN01002612110000123.");
+});
+
+test("captura alterada: la clave es de un pago real, pero de otro monto", () => {
+  const verdict = verify(memoryStore(), reading({ amountCents: 350_000 }), [tx("T1", 35_000, { trackingKey: "MBAN01002612110000123" })]);
+  assert.equal(verdict.kind, "alterado");
+  starts(verdict.text, "*Ojo, la captura está alterada.* Esa clave de rastreo sí es de un pago que cayó, pero de *$350.00*, no de $3,500.00.");
+});
+
+test("sin clave que cruzar, el mismo monto a la misma hora cuenta, y se avisa si la clave no es la del pago", () => {
+  const byAmount = verify(memoryStore(), reading({ trackingKey: null }), [tx("T1", 35_000)]);
+  assert.equal(byAmount.kind, "real");
+  assert.match(byAmount.text, /Lo crucé por monto y hora\.$/);
+  const otherKey = verify(memoryStore(), reading(), [tx("T1", 35_000, { trackingKey: "OTRACLAVE123456" })]);
+  assert.equal(otherKey.kind, "real");
+  assert.match(otherKey.text, /puede ser de otro cliente que pagó lo mismo\.$/);
+  // Dos pagos iguales a la misma hora: no se adivina cuál.
+  const twins = verify(memoryStore(), reading({ trackingKey: null }), [tx("T1", 35_000), tx("T2", 35_000)]);
+  assert.equal(twins.kind, "sin_confirmar");
+});
+
+test("todavía no cae: el monto es el de un cobro que CoDi aún no marca como pagado", () => {
+  const store = memoryStore();
+  store.insertCharge(charge());
+  const verdict = verify(store, reading({ trackingKey: null }));
+  assert.equal(verdict.kind, "pendiente");
+  assert.equal(
+    verdict.text,
+    "*Todavía no cae.* Esa captura dice $350.00, y tu cobro de *$350.00* a Ana sigue *sin pagarse* según CoDi. No entregues nada hasta que te avise «Ya cayó».",
+  );
+  // Si el libro ya lo tiene pagado, es real.
+  const paid = memoryStore();
+  paid.insertCharge(charge({ status: "paid", paidAt: NOW - 25 * MIN }));
+  assert.equal(verify(paid, reading({ trackingKey: null })).kind, "real");
+});
+
+test("no pasó por Zaldo: dice qué leyó, las señales raras y cómo comprobarlo, sin darlo por bueno", () => {
+  const verdict = verify(
+    memoryStore(),
+    reading({ date: "2026-12-12", time: "18:00", trackingKey: null, toAccountLast4: "9876", doubts: ["el monto tiene otra letra"] }),
+  );
+  assert.equal(verdict.kind, "sin_confirmar");
+  assert.equal(
+    verdict.text,
+    [
+      "*No lo puedo confirmar desde aquí:* ese pago no pasó por tus cobros de Zaldo.",
+      "Lo que leí: $350.00 · BBVA → Nu · 12 dic a las 18:00.",
+      "",
+      "Señales raras: la fecha u hora es posterior a este momento; no se ve la clave de rastreo, y todo pago SPEI la trae; la cuenta que recibe termina en 9876 y la tuya en 1111; el monto tiene otra letra.",
+      "",
+      "Compruébalo en el CEP de Banxico (banxico.org.mx/cep) con la fecha, la clave de rastreo, el banco que envía, el monto y tu CLABE. Si ahí no aparece, el pago no existe: no entregues.",
+    ].join("\n"),
+  );
+  assert.equal(verify(memoryStore(), { ...reading(), isReceipt: false }).kind, "no_es");
+  assert.equal(verify(memoryStore(), reading({ amountCents: null })).kind, "no_es");
+  assert.equal(verify(memoryStore(), null).kind, "no_es");
+});
+
+function config(over: Partial<AppConfig> = {}): AppConfig {
+  return {
+    port: 0,
+    openRouterKey: "test",
+    openRouterModel: "test",
+    transcribeModel: "test",
+    peyKey: "test",
+    peyWebhookSecret: "whsec_dGVzdA==",
+    peyApiBase: "https://api.pey.mx",
+    whatsappToken: "test",
+    whatsappPhoneNumberId: "1",
+    whatsappAppSecret: "appsecret",
+    whatsappVerifyToken: "zaldo",
+    allowedPhones: [],
+    dailyCapCents: 500_000,
+    publicBaseUrl: "https://zaldo.example",
+    dataPath: "./data/zaldo.json",
+    pushExpirationSec: 360,
+    qrExpirationSec: 3600,
+    confirmWindowMs: 15 * MIN,
+    ...over,
+  };
+}
+
+function flow(store: Store, byAccount: Record<string, PeyTransaction[]>, read: ReceiptReading | null): FlowDeps & { seen: number } {
+  withOwnAccount(store, [OWNER]);
+  const pey: PeyPort = {
+    async push() {
+      throw new Error("no se cobra nada");
+    },
+    async qr() {
+      throw new Error("no se cobra nada");
+    },
+    async link() {
+      throw new Error("no se cobra nada");
+    },
+    async transactionsByBankAccount(id): Promise<PeyTransactionPage> {
+      return { items: byAccount[id] ?? [], nextToken: null };
+    },
+  };
+  const deps: FlowDeps & { seen: number } = {
+    store,
+    config: config(),
+    pey,
+    complete: async () => ({ content: "Va.", toolCalls: [] }),
+    transcribe: async () => "",
+    now: () => NOW,
+    seen: 0,
+    readReceipt: async (bytes, mime) => {
+      deps.seen += 1;
+      assert.equal(mime, "image/jpeg");
+      assert.equal(bytes.toString(), "captura");
+      return read;
+    },
+  };
+  return deps;
+}
+
+let seq = 0;
+async function sendImage(deps: FlowDeps, caption = ""): Promise<Outbound[]> {
+  const messageId = `img${++seq}`;
+  const handled = await handleInbound(deps, { type: "image", owner: OWNER, messageId, mime: "image/jpeg", caption, data: Buffer.from("captura") });
+  if (handled.claimed) ackInbound(deps.store, messageId);
+  return handled.messages;
+}
+
+function textOf(messages: Outbound[]): string {
+  const first = messages[0];
+  return first && first.kind === "text" ? first.text : "";
+}
+
+test("en WhatsApp: reenvía la captura y Zaldo la cruza contra los pagos de SU cuenta en pey", async () => {
+  _resetReceiptLimits();
+  const store = memoryStore();
+  const deps = flow(store, { "01CUENTA1111": [tx("T1", 35_000, { trackingKey: "MBAN01002612110000123" })] }, reading());
+  starts(textOf(await sendImage(deps)), "*Sí cayó.* Ese pago de *$350.00* ya está en tu cuenta");
+  assert.equal(deps.seen, 1);
+  // Queda en la conversación, para que "¿y ese de quién era?" tenga a qué referirse.
+  assert.deepEqual(
+    store.recentTurns(OWNER).map((turn) => turn.role),
+    ["user", "assistant"],
+  );
+  assert.equal(store.recentTurns(OWNER)[0]?.content, "[Mandó una imagen]");
+});
+
+test("una foto que no es comprobante con texto se atiende como texto; sin texto, se pide la captura", async () => {
+  _resetReceiptLimits();
+  const notReceipt = { ...reading(), isReceipt: false };
+  const deps = flow(memoryStore(), {}, notReceipt);
+  assert.equal(textOf(await sendImage(deps, "¿cómo voy hoy?")), "Va.");
+  starts(textOf(await sendImage(deps)), "Eso no parece un comprobante de transferencia.");
+});
+
+test("cada lectura cuesta: hay un tope de comprobantes por hora", async () => {
+  _resetReceiptLimits();
+  const deps = flow(memoryStore(), {}, reading({ trackingKey: null }));
+  for (let i = 0; i < 20; i++) await sendImage(deps);
+  starts(textOf(await sendImage(deps)), "Ya revisé muchos comprobantes en esta hora.");
+  assert.equal(deps.seen, 20);
+});

@@ -777,6 +777,7 @@ const HELP = [
   '· Cobros que se repiten solos: "cóbrale 500 a Ana cada mes"',
   '· QR para tu mostrador: "hazme un QR fijo de 50" o "un QR abierto"',
   '· Saber si pagaron: "¿ya pagó Ana?", "mis últimos pagos"',
+  '· ¿Es real ese comprobante?: reenvíame la captura que te mandaron y te digo si el pago cayó',
   '· Catálogo: "agrega corte a 150" y luego "cobra 2 cortes"',
   '· Caja: "corte", "gasté 300 en insumos", "me pagaron 200 en efectivo"',
   '· Fiado: "Ana me quedó a deber 300", "cóbrale a Ana lo que debe"',
@@ -2425,7 +2426,7 @@ export async function runAgent(input: {
             role: "system",
             content: forSelf
               ? "Ese mensaje no se envió: pediste un celular que ya sabes (está en el contexto). Llama ahora a prepare_charge con payerName \"yo\" y lo demás que dijo la persona."
-              : "Ese mensaje no se envió: pediste un celular que no hace falta. Un cobro sin persona a quien mandarlo sale por QR (o por link si lo pidió). Llama ahora a prepare_charge con el monto que dijo la persona, sin payerName ni payerPhone. Si lo que falta es el monto, pregunta solo el monto.",
+              : "Ese mensaje no se envió: pediste un celular que no hace falta. Un cobro sin persona a quien mandarlo sale por QR. Llama ahora a prepare_charge con el monto que dijo la persona, sin payerName ni payerPhone. Si lo que falta es el monto, pregunta solo el monto.",
           });
           continue;
         }

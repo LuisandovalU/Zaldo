@@ -15,7 +15,7 @@ lo emite por CoDi y te avisa cuando el banco lo confirma. El dinero nunca pasa p
 ![TypeScript](https://img.shields.io/badge/TypeScript-5.7-f4f1ea?style=for-the-badge&logo=typescript&logoColor=f4f1ea&labelColor=111318)
 ![Banxico CoDi](https://img.shields.io/badge/Banxico%20CoDi-Pey%20API-22ca62?style=for-the-badge&labelColor=111318)
 ![WhatsApp](https://img.shields.io/badge/WhatsApp-Cloud%20%2B%20Bridge-22ca62?style=for-the-badge&logo=whatsapp&logoColor=22ca62&labelColor=111318)
-![Tests](https://img.shields.io/badge/Tests-18%20suites-f4f1ea?style=for-the-badge&labelColor=111318)
+![Tests](https://img.shields.io/badge/Tests-19%20suites-f4f1ea?style=for-the-badge&labelColor=111318)
 ![Hackatón México 2026](https://img.shields.io/badge/Hackat%C3%B3n-M%C3%A9xico%202026-f4f1ea?style=for-the-badge&labelColor=111318)
 
 <br>
@@ -35,7 +35,7 @@ No hay que instalar nada ni dar de alta una cuenta para ver a Zaldo trabajar. Si
 3. **Pide un QR de mostrador.** *«Hazme un QR fijo para mi changarro»*. Te manda la imagen lista para imprimir; cada pago que reciba cae como una venta aparte.
 4. **Pregunta por tu caja.** *«¿Cómo voy hoy?»*, *«anota un gasto de $80 de insumos»*, *«¿qué plan tengo?»*.
 
-Sin WhatsApp a la mano, la [landing](https://zaldo.ih0st.dev) trae un demo interactivo del chat, [zaldo.ih0st.dev/p/demo](https://zaldo.ih0st.dev/p/demo) enseña la página de mostrador tal como la ve quien paga (en la demo no se cobra nada), y `npm install && npm test` corre las 18 suites con Pey y WhatsApp simulados. `GET https://zaldo.ih0st.dev/health` dice qué versión está en producción.
+Sin WhatsApp a la mano, la [landing](https://zaldo.ih0st.dev) trae un demo interactivo del chat, [zaldo.ih0st.dev/p/demo](https://zaldo.ih0st.dev/p/demo) enseña la página de mostrador tal como la ve quien paga (en la demo no se cobra nada), y `npm install && npm test` corre las 19 suites con Pey y WhatsApp simulados. `GET https://zaldo.ih0st.dev/health` dice qué versión está en producción.
 
 <br>
 
@@ -143,6 +143,7 @@ En este recorrido el modelo interviene una sola vez, en el paso 2. De ahí en ad
 | **CoDi QR dinámico** | Imagen QR lista para mostrar o reenviar, generada con `qrcode` a partir del `qrString` de Pey. | `POST /codi/qr` · expira en `1 h` |
 | **QR fijo de mostrador** | No vence y recibe muchos pagos; cada uno cae como una venta aparte. También de monto abierto: quien paga escribe la cantidad. | `fixed: true` en `prepare_charge` → cobro `reusable`, sin vencimiento · `openAmount: true` |
 | **Página de mostrador (NFC)** | Cada negocio con cuenta activa tiene `/p/<ref>`: quien paga escribe el monto y su celular y le llega la notificación CoDi, que cae en la cuenta del negocio. Es la que abre la etiqueta NFC del kit. El dueño la pide con *«mi página de mostrador»*. | `src/mostrador.ts` · ref = HMAC del celular · frenos por IP, por celular, por hora y tope diario |
+| **Verificador de comprobantes** | El negocio reenvía la captura de un «ya te pagué» y Zaldo contesta si el pago es real: *sí cayó* (lo encontró en Pey por su clave de rastreo, o por monto y hora), *captura alterada* (la clave es de otro monto), *todavía no cae* (el monto es de un cobro suyo que CoDi aún no marca pagado) o *no lo puedo confirmar*, con las señales raras y cómo revisarlo en el CEP de Banxico. La imagen la lee un modelo con visión; el veredicto lo decide el código. | `src/comprobante.ts` · `metadata.trackingKey`, `bankCode` y `clabe` (solo los últimos 4) de `GET /transaction/bank-account/:id` · tope de 20 por hora |
 | **Panel web de cada negocio** | En `/panel`, su consola: ventas del día y de 14 días, meta, cobros con búsqueda y CSV, caja por periodo (gastos, fiado, lo más vendido), clientes, catálogo editable y su plan. Se acomoda a su gusto (tarjetas, orden, color, modo oscuro) y trae al agente a un lado: la misma conversación que en WhatsApp, y un cobro se confirma igual. Se entra con *«mi panel»*. | `src/panel/` · link de un solo uso (30 min) en el fragmento `#t=` · sesión firmada de 30 días por `Authorization`, sin cookies · «cerrar en todos lados» · CSP sin scripts en línea |
 | **Catálogo, tickets y descuentos** | Productos y servicios con precio unitario; ticket de varios renglones con ajustes por descuento, propina o envío. Los totales salen del catálogo, no del modelo. | `ChargeItem` en `src/store.ts` |
 | **Caja, corte y gastos** | Ventas CoDi y en efectivo, ticket promedio, lo más vendido, gastos, lo que queda y la meta del día. Hora de Ciudad de México (`UTC−6`). | `src/caja.ts` · periodos `hoy`, `ayer`, `semana`, `mes`, `mes_pasado` · 8 categorías de gasto: `insumos`, `renta`, `servicios`, `sueldos`, `transporte`, `publicidad`, `comida`, `otros` |
@@ -253,7 +254,7 @@ npm run admin:hash -- tu-usuario  # opcional: genera ADMIN_USERS y ADMIN_SESSION
 npm run pey:test-account          # opcional: cuenta de pruebas de Pey (lee la nota de abajo)
 
 npm run dev                       # tsx watch src/index.ts
-npm test                          # las 18 suites
+npm test                          # las 19 suites
 npm run typecheck                 # tsc --noEmit
 ```
 
@@ -289,6 +290,7 @@ WhatsApp y Pey tienen que poder llegar al servidor por HTTPS:
 |---|---|---|
 | `PORT` | `3000` | Puerto del servidor. |
 | `OPENROUTER_MODEL` | `openai/gpt-4o-mini` | Modelo conversacional. |
+| `OPENROUTER_VISION_MODEL` | `openai/gpt-4o-mini` | Modelo con visión que lee los comprobantes. |
 | `OPENROUTER_TRANSCRIBE_MODEL` | `openai/whisper-large-v3` | Transcripción de notas de voz. |
 | `PEY_API_BASE` | `https://api.pey.mx` | Base de la API de Pey. |
 | `PEY_BANK_ACCOUNT_ID` | vacío | Cuenta que recibe los cobros, si no es la ligada a la llave. |
@@ -332,7 +334,7 @@ WhatsApp y Pey tienen que poder llegar al servidor por HTTPS:
 |---|---|
 | `npm run dev` | `tsx watch src/index.ts` |
 | `npm start` | `tsx src/index.ts` |
-| `npm test` | Corre las 18 suites con `tsx --test` |
+| `npm test` | Corre las 19 suites con `tsx --test` |
 | `npm run typecheck` | `tsc --noEmit` |
 | `npm run admin:hash` | Genera el hash `scrypt` de un admin y un secreto de sesión |
 | `npm run pey:test-account` | Registra o revisa la cuenta de pruebas de Pey |
@@ -364,6 +366,7 @@ Zaldo/
 │   ├── peyWebhook.ts     verificación Standard Webhooks
 │   ├── cuenta.ts         página /cuenta: registro de CLABE
 │   ├── mostrador.ts      página /p/<ref> del mostrador (NFC)
+│   ├── comprobante.ts    verificador de comprobantes (¿es real esa captura?)
 │   ├── panel/            panel web de cada negocio: acceso, API y su app (client/ → assets.ts)
 │   ├── whatsapp.ts       WhatsApp Cloud API y firma de Meta
 │   ├── botones.ts        formatos de botones por el puente

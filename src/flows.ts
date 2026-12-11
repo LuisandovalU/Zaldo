@@ -36,6 +36,7 @@ import {
   quotaLine,
 } from "./planes.js";
 import { counterLink } from "./mostrador.js";
+import { verifyReceipt, type ReceiptReader, type ReceiptReading } from "./comprobante.js";
 import { panelLink } from "./panel/acceso.js";
 import { toTenDigits } from "./phone.js";
 import {
@@ -71,6 +72,10 @@ export interface FlowDeps {
   pey: PeyPort;
   complete: Completer;
   transcribe: (mediaId: string, mime: string) => Promise<string>;
+  /** Lee la captura de un comprobante (modelo con visión). Sin él, las imágenes no se revisan. */
+  readReceipt?: ReceiptReader;
+  /** Baja una imagen por su id (WhatsApp Cloud API). */
+  media?: (mediaId: string) => Promise<Uint8Array>;
   now: () => number;
   renderQr?: (payload: string) => Promise<Buffer>;
 }
@@ -704,7 +709,7 @@ export const INTRO = [
   "¡Qué onda! Soy *Zaldo*, tu caja aquí en WhatsApp 👋",
   "",
   "Me escribes o me mandas una nota de voz y yo:",
-  "- *Cobro con CoDi:* le llega a tu cliente a su celular, o te doy un QR o un link",
+  "- *Cobro con CoDi:* le llega a tu cliente a su celular, o te doy un QR",
   "- *Cobro solo cada semana o cada mes:* rentas, mensualidades, suscripciones",
   "- *Te aviso en cuanto te pagan*",
   "- *Llevo tu caja:* ventas, gastos, fiado y tu corte del día",
@@ -1119,6 +1124,8 @@ export async function handleInbound(
         messages = transcript
           ? await onText(deps, inbound.owner, transcript)
           : [{ kind: "text", to: inbound.owner, text: "No te entendí en la nota de voz. ¿Me lo escribes?" }];
+      } else if (inbound.type === "image") {
+        messages = await onImage(deps, inbound);
       } else messages = await onText(deps, inbound.owner, inbound.text);
       return { messages, claimed: true };
     } catch (error) {
@@ -1126,6 +1133,68 @@ export async function handleInbound(
       throw error;
     }
   });
+}
+
+/** Comprobantes que se revisan por persona en una hora: cada lectura cuesta. */
+const RECEIPTS_PER_HOUR = 20;
+const receiptLog = new Map<string, number[]>();
+/** La imagen más grande que se lee: una captura de WhatsApp pesa unos cientos de KB. */
+const MAX_IMAGE_BYTES = 6_000_000;
+
+export function _resetReceiptLimits(): void {
+  receiptLog.clear();
+}
+
+/**
+ * Llegó una imagen: casi siempre la captura de un "ya te pagué". Se lee, se
+ * cruza contra pey y el libro, y se contesta si el pago es real. Si no es un
+ * comprobante y trae texto, se atiende el texto.
+ */
+async function onImage(deps: FlowDeps, inbound: Extract<Inbound, { type: "image" }>): Promise<Outbound[]> {
+  const { owner } = inbound;
+  const now = deps.now();
+  const caption = inbound.caption.trim();
+  const say = (text: string): Outbound[] => {
+    remember(deps.store, owner, "user", caption ? `[Mandó una imagen] ${caption}` : "[Mandó una imagen]", now);
+    remember(deps.store, owner, "assistant", text, now);
+    return [{ kind: "text", to: owner, text }];
+  };
+  if (!deps.readReceipt) return caption ? onText(deps, owner, caption) : say("Todavía no puedo ver imágenes. Escríbeme o mándame una nota de voz.");
+  const recent = (receiptLog.get(owner) ?? []).filter((at) => now - at < 3_600_000);
+  if (recent.length >= RECEIPTS_PER_HOUR) return say("Ya revisé muchos comprobantes en esta hora. Dame unos minutos y mándame el siguiente.");
+  recent.push(now);
+  receiptLog.set(owner, recent);
+
+  let reading: ReceiptReading | null = null;
+  try {
+    const bytes = inbound.data ?? (inbound.mediaId && deps.media ? Buffer.from(await deps.media(inbound.mediaId)) : null);
+    if (!bytes || !bytes.length) return say("No pude abrir la imagen. ¿Me la mandas otra vez?");
+    if (bytes.length > MAX_IMAGE_BYTES) return say("Esa imagen pesa mucho. Mándame una captura de pantalla del comprobante.");
+    reading = await deps.readReceipt(bytes, inbound.mime);
+  } catch (error) {
+    console.error("comprobante", error instanceof Error ? error.message : error);
+    return say("No pude leer la imagen. ¿Me la mandas otra vez?");
+  }
+  if (!reading?.isReceipt && caption) return onText(deps, owner, caption);
+
+  let payments: PeyTransaction[] = [];
+  try {
+    payments = await ownerPayments(deps, owner);
+  } catch (error) {
+    // Sin pey no se puede dar por bueno nada: el veredicto lo dice el libro, o "no lo puedo confirmar".
+    console.error("comprobante pey", error instanceof Error ? error.message : error);
+  }
+  const verdict = verifyReceipt({
+    store: deps.store,
+    owner,
+    reading,
+    payments,
+    ownLast4: ownBank(deps.store, owner)?.last4 ?? null,
+    now,
+    payerLabel: (charge) =>
+      charge.payerName === PAYER_SELF ? "a ti" : charge.payerName === PAYER_OPEN ? "" : isNumberLabel(charge.payerName) ? `al ${charge.payerName}` : `a ${charge.payerName}`,
+  });
+  return say(verdict.text);
 }
 
 export function ackInbound(store: Store, messageId: string): void {
