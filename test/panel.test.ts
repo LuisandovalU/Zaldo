@@ -4,7 +4,7 @@ import test from "node:test";
 import { panelAssetsSource } from "../scripts/build-panel.js";
 import type { Completer } from "../src/agent.js";
 import type { AppConfig } from "../src/config.js";
-import { ackInbound, handleInbound, PANEL_ASK, type FlowDeps, type PeyPort } from "../src/flows.js";
+import { ackInbound, BOCINA_ASK, handleInbound, PANEL_ASK, type FlowDeps, type PeyPort } from "../src/flows.js";
 import {
   _resetPanelLimits,
   cajaOf,
@@ -404,4 +404,59 @@ test("si en WhatsApp ya no hay foto, se quita; «borra mis datos» también borr
   store.resetOwner(OWNER);
   photos.sweep(photoOwners(store));
   assert.equal(photos.read(OWNER), null);
+});
+
+test("la bocina: el link sale del panel o de WhatsApp, ve solo montos y horas, y suena solo con lo nuevo", async () => {
+  const { store, deps } = setup();
+  store.insertCharge(charge({ id: "viejo", amountCents: 20_000, paidAt: NOW - 3_600_000, concept: "tinte" }));
+  const session = await enter(deps);
+  const minted = parse(await handlePanel(deps, request("POST", "/panel/api/bocina", {}, session)));
+  assert.equal(minted.ok, true);
+  const key = String(minted.url).split("#k=")[1];
+  assert.ok(String(minted.url).startsWith("https://zaldo.example/bocina#k="));
+  assert.ok(key);
+
+  const page = await handlePanel(deps, request("GET", "/bocina"));
+  assert.match(String(page?.body), /script-src 'self'/);
+  assert.match(String(page?.body), /Toca para activar la bocina/);
+  assert.match(String((await handlePanel(deps, request("GET", "/bocina/app.js")))?.body), /Recibiste/);
+
+  const feed = (since = 0) => {
+    const req = request("GET", "/bocina/api/pagos", undefined, key);
+    return handlePanel(deps, { ...req, query: since ? { desde: String(since) } : {} }).then(parse);
+  };
+  // Al abrir: cómo va el día, sin hacer sonar lo de antes.
+  const first = await feed();
+  assert.deepEqual(first.pagos, []);
+  assert.deepEqual(first.today, { cents: 20_000, count: 1 });
+  assert.deepEqual(first.recent, [{ id: "viejo", cents: 20_000, at: NOW - 3_600_000 }]);
+  // Un pago nuevo: sale una sola vez, con propina incluida, y sin cliente ni concepto.
+  store.insertCharge(charge({ id: "nuevo", amountCents: 35_000, tipCents: 5_000, paidAt: NOW + 1_000 }));
+  const next = await feed(NOW);
+  assert.deepEqual(next.pagos, [{ id: "nuevo", cents: 40_000, at: NOW + 1_000 }]);
+  assert.equal(JSON.stringify(next).includes("Luis") || JSON.stringify(next).includes("corte"), false);
+  assert.deepEqual((await feed(NOW + 1_000)).pagos, []);
+
+  // Una sesión del panel no abre la bocina, ni la bocina el panel.
+  assert.equal((await handlePanel(deps, request("GET", "/bocina/api/pagos", undefined, session)))?.status, 401);
+  assert.equal((await handlePanel(deps, request("GET", "/panel/api/resumen", undefined, key)))?.status, 401);
+  // «Cerrar en todos lados» también apaga la bocina.
+  await handlePanel(deps, request("POST", "/panel/api/salir-todo", {}, session));
+  assert.equal((await handlePanel(deps, request("GET", "/bocina/api/pagos", undefined, key)))?.status, 401);
+});
+
+test("«mi bocina» en WhatsApp manda su link sin pasar por el modelo ni guardarlo en la conversación", async () => {
+  const { store, deps } = setup();
+  for (const text of ["mi bocina", "Bocina", "activa la bocina", "dame el link de la bocina", "la chicharra", "¿mi bocina?"]) {
+    assert.equal(BOCINA_ASK.test(text), true, text);
+  }
+  for (const text of ["la bocina de mi coche no suena", "cóbrale 300 a Ana por la bocina"]) {
+    assert.equal(BOCINA_ASK.test(text), false, text);
+  }
+  const handled = await handleInbound(deps.flows, { type: "text", owner: OWNER, messageId: "boc-1", text: "mi bocina" });
+  ackInbound(store, "boc-1");
+  const text = handled.messages[0]?.kind === "text" ? handled.messages[0].text : "";
+  assert.match(text, /^Tu Bocina Zaldo:\nhttps:\/\/zaldo\.example\/bocina#k=/);
+  assert.match(text, /si no sonó, no cayó/);
+  assert.equal(store.recentTurns(OWNER).at(-1)?.content, "Te mandé el link de tu bocina.");
 });

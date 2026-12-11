@@ -37,7 +37,7 @@ import {
 } from "./planes.js";
 import { counterLink } from "./mostrador.js";
 import { verifyReceipt, type ReceiptReader, type ReceiptReading } from "./comprobante.js";
-import { panelLink } from "./panel/acceso.js";
+import { bocinaLink, panelLink } from "./panel/acceso.js";
 import { toTenDigits } from "./phone.js";
 import {
   PeyError,
@@ -859,6 +859,8 @@ async function onText(deps: FlowDeps, owner: string, text: string): Promise<Outb
   if (counter) return counter;
   const panel = onPanelLink(deps, owner, clean, now);
   if (panel) return panel;
+  const bocina = onBocinaLink(deps, owner, clean, now);
+  if (bocina) return bocina;
   const planned = await onPlan(deps, owner, clean, now);
   if (planned) return planned;
   const answered = await onConfirmWord(deps, owner, clean);
@@ -964,6 +966,21 @@ function onPanelLink(deps: FlowDeps, owner: string, clean: string, now: number):
     : "El panel web todavía no está disponible en este servidor.";
   remember(deps.store, owner, "user", clean, now);
   remember(deps.store, owner, "assistant", link ? "Te mandé el link de tu panel." : text, now);
+  return [{ kind: "text", to: owner, text }];
+}
+
+/** "Mi bocina", "la chicharra": la pantalla del mostrador que suena cuando cae un pago. */
+export const BOCINA_ASK =
+  /^¿?(?:(?:quiero|dame|activa|activar|abre|abrir|prende|prender|m[aá]ndame|manda|p[aá]same|pasa)\s+)*(?:(?:la|mi|el)\s+)?(?:(?:link|liga|enlace)\s+(?:de|del|para)\s+(?:la\s+|mi\s+)?)?(?:bocina|chicharra|campanita|sonido\s+de\s+pagos?)(?:\s+(?:zaldo|de\s+zaldo|del\s+mostrador))?[\s.!?]*$/i;
+
+function onBocinaLink(deps: FlowDeps, owner: string, clean: string, now: number): Outbound[] | null {
+  if (!BOCINA_ASK.test(clean)) return null;
+  const link = bocinaLink(deps, owner, now);
+  const text = link
+    ? `Tu Bocina Zaldo:\n${link}\n\nÁbrelo en el celular o la tablet que se queda en el mostrador, toca «Activar» y deja la pantalla prendida con el volumen arriba. Cada vez que cae un pago suena y dice el monto. Solo suena con dinero que CoDi ya confirmó: si no sonó, no cayó.\n\nSolo enseña montos y horas. Si pierdes ese celular, entra a tu panel y toca «Cerrar en todos lados».`
+    : "La bocina todavía no está disponible en este servidor.";
+  remember(deps.store, owner, "user", clean, now);
+  remember(deps.store, owner, "assistant", link ? "Te mandé el link de tu bocina." : text, now);
   return [{ kind: "text", to: owner, text }];
 }
 

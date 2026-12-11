@@ -29,7 +29,8 @@ import { counterLink } from "../mostrador.js";
 import { mexicoDayStart, parsePesosToCents } from "../money.js";
 import { currentPlan, paidThisMonth, PLANS } from "../planes.js";
 import { fold, type Charge, type PanelPrefs, type Profile } from "../store.js";
-import { epochOf, openSession, sessionOwner } from "./acceso.js";
+import { bocinaLink, epochOf, openSession, sessionOwner } from "./acceso.js";
+import { handleBocina } from "./bocina.js";
 import { dropPhoto, savePhoto, type PhotoStore } from "./fotos.js";
 import { PANEL_CSS, PANEL_JS, PANEL_VERSION } from "./assets.js";
 
@@ -461,6 +462,7 @@ export async function handlePanel(deps: PanelDeps, request: PanelRequest): Promi
   const { method, path } = request;
   const flows = deps.flows;
   const now = flows.now();
+  if (path === "/bocina" || path.startsWith("/bocina/")) return handleBocina(flows, request);
   if (path === "/panel" || path === "/panel/") {
     if (method !== "GET") return json(405, { ok: false });
     return { status: 200, type: "text/html; charset=utf-8", body: panelShell(deps.botNumber?.() ?? "") };
@@ -482,6 +484,11 @@ export async function handlePanel(deps: PanelDeps, request: PanelRequest): Promi
   if (!owner) return NO_SESSION;
 
   if (route === "resumen" && method === "GET") return json(200, { ok: true, ...summary(deps, owner, now) });
+
+  if (route === "bocina" && method === "POST") {
+    const url = bocinaLink(flows, owner, now);
+    return url ? json(200, { ok: true, url }) : json(503, { ok: false, error: "sin_url" });
+  }
 
   if (route === "chat" && method === "GET") return json(200, { ok: true, messages: history(flows, owner) });
 

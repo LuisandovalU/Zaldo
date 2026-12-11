@@ -605,8 +605,8 @@ export function createZaldo(host: CoreHost): ZaldoCore {
         return ok ? reply(200, challenge) : reply(403, "forbidden");
       }
     }
-    // El panel web de cada persona: su HTML, su JS, su CSS y su API.
-    if (path === "/panel" || path.startsWith("/panel/")) {
+    // El panel web de cada persona (su HTML, su JS, su CSS y su API) y la bocina del mostrador.
+    if (path === "/panel" || path.startsWith("/panel/") || path === "/bocina" || path.startsWith("/bocina/")) {
       const answered = await handlePanel(panel, request);
       if (answered) return answered;
     }

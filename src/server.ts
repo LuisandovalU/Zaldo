@@ -83,7 +83,7 @@ export function createApp(deps: ServerDeps) {
         send(res, page.status, page.body, page.type);
         return;
       }
-      if (url.pathname === "/panel" || url.pathname.startsWith("/panel/")) {
+      if (url.pathname === "/panel" || url.pathname.startsWith("/panel/") || url.pathname === "/bocina" || url.pathname.startsWith("/bocina/")) {
         const header = (name: string) => {
           const value = req.headers[name];
           return Array.isArray(value) ? value[0] : value;

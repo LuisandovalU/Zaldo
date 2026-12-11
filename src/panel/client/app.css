@@ -835,3 +835,9 @@ dialog.sheet::backdrop { background: rgba(10, 10, 12, 0.45); backdrop-filter: bl
   .content { padding: 0; }
   .card { break-inside: avoid; box-shadow: none; }
 }
+
+/* Bocina Zaldo */
+.row-actions{display:flex;flex-wrap:wrap;gap:8px}
+.row-actions .btn{display:inline-flex;align-items:center;gap:6px}
+.bocina{max-width:560px}
+.menu-list + .card{margin-top:16px}

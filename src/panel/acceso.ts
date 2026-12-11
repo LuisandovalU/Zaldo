@@ -18,20 +18,22 @@ interface Book {
 
 /* ── Firmas ─────────────────────────────────────────────────────────── */
 
-function key(config: AppConfig, purpose: "link" | "sesion"): Buffer {
+type Purpose = "link" | "sesion" | "bocina";
+
+function key(config: AppConfig, purpose: Purpose): Buffer {
   // Derivada de secretos que el servidor ya tiene, como las de /cuenta y /p/.
   return createHash("sha256")
     .update(`zaldo-panel-${purpose}|${config.peyWebhookSecret}|${config.whatsappVerifyToken}`)
     .digest();
 }
 
-function sign(config: AppConfig, purpose: "link" | "sesion", data: Record<string, unknown>): string {
+function sign(config: AppConfig, purpose: Purpose, data: Record<string, unknown>): string {
   const payload = Buffer.from(JSON.stringify(data)).toString("base64url");
   const mac = createHmac("sha256", key(config, purpose)).update(payload).digest("base64url");
   return `${payload}.${mac}`;
 }
 
-function verify(config: AppConfig, purpose: "link" | "sesion", token: string): Record<string, unknown> | null {
+function verify(config: AppConfig, purpose: Purpose, token: string): Record<string, unknown> | null {
   const [payload, mac, extra] = String(token || "").split(".");
   if (!payload || !mac || extra !== undefined || payload.length > 600) return null;
   const expected = createHmac("sha256", key(config, purpose)).update(payload).digest();
@@ -73,6 +75,34 @@ export function sessionOwner(deps: Book, header: string | undefined, now: number
   const given = String(header || "");
   const token = given.startsWith("Bearer ") ? given.slice(7).trim() : "";
   const data = verify(deps.config, "sesion", token);
+  if (!data || typeof data.o !== "string" || typeof data.e !== "number" || typeof data.p !== "number") return null;
+  if (data.e < now) return null;
+  if (data.p !== epochOf(deps.store.getProfile(data.o))) return null;
+  return data.o;
+}
+
+/* ── La bocina del mostrador ────────────────────────────────────────── */
+
+/** Lo que vale el link de la bocina: la pantalla del mostrador se deja prendida meses. */
+export const BOCINA_MS = 365 * 24 * 60 * 60 * 1000;
+
+/**
+ * El link de la Bocina Zaldo: abre en cualquier celular viejo del mostrador
+ * una pantalla que suena cuando cae un pago. Solo ve montos y horas, nada de
+ * clientes ni conceptos, y deja de valer con «cerrar en todos lados».
+ */
+export function bocinaLink(deps: Book, owner: string, now: number): string | null {
+  if (!deps.config.publicBaseUrl) return null;
+  const epoch = epochOf(deps.store.getProfile(owner));
+  const token = sign(deps.config, "bocina", { o: owner, e: now + BOCINA_MS, p: epoch, n: randomBytes(6).toString("base64url") });
+  return `${deps.config.publicBaseUrl}/bocina#k=${token}`;
+}
+
+/** De quién es esta bocina, si su link sigue valiendo. */
+export function bocinaOwner(deps: Book, header: string | undefined, now: number): string | null {
+  const given = String(header || "");
+  const token = given.startsWith("Bearer ") ? given.slice(7).trim() : "";
+  const data = verify(deps.config, "bocina", token);
   if (!data || typeof data.o !== "string" || typeof data.e !== "number" || typeof data.p !== "number") return null;
   if (data.e < now) return null;
   if (data.p !== epochOf(deps.store.getProfile(data.o))) return null;

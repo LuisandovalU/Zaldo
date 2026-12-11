@@ -204,6 +204,7 @@
     arrowDown: "M7 7l10 10M17 8v9H8",
     lock: "M6 11h12v10H6zM8.5 11V7.5a3.5 3.5 0 0 1 7 0V11",
     star: "M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z",
+    speaker: "M4 9h4l5-4v14l-5-4H4zM16.5 8.5a5 5 0 0 1 0 7M19.5 5.5a9 9 0 0 1 0 13",
   };
   function icon(name, size) {
     var px = size || 20;
@@ -1475,6 +1476,42 @@
           return h("a", { class: "menu-item", href: i.href }, h("span", { class: "ico" }, icon(i.icon)), h("span", { class: "body" }, i.name, h("span", { class: "sub", text: i.sub })), icon("chevron", 18));
         }),
         h("button", { class: "menu-item", onclick: logout }, h("span", { class: "ico" }, icon("logout")), h("span", { class: "body" }, "Cerrar sesión", h("span", { class: "sub", text: "En este dispositivo" }))),
+      ),
+    );
+    c.appendChild(bocinaCard());
+  }
+
+  /** La Bocina Zaldo: la pantalla del mostrador que suena y dice el monto cuando cae un pago. */
+  function bocinaCard() {
+    var busy = false;
+    function link(then) {
+      if (busy) return;
+      busy = true;
+      api("bocina", { method: "POST" }).then(
+        function (res) {
+          busy = false;
+          if (!res.ok || !res.url) return toast("No pude crear el link de la bocina");
+          then(res.url);
+        },
+        function () {
+          busy = false;
+        },
+      );
+    }
+    return card(
+      "Bocina Zaldo",
+      null,
+      h(
+        "div",
+        { class: "bocina" },
+        h("p", { class: "small muted", style: "margin:0 0 12px", text: "Abre esta pantalla en el celular o la tablet del mostrador: suena y dice el monto en cuanto cae un pago. Solo con dinero que CoDi ya confirmó; si no sonó, no cayó." }),
+        h(
+          "div",
+          { class: "row-actions" },
+          h("button", { class: "btn sm", onclick: function () { link(function (url) { location.href = url; }); } }, icon("speaker", 16), "Abrir aquí"),
+          h("button", { class: "btn sm ghost", onclick: function () { link(function (url) { copy(url, "Link copiado: ábrelo en el celular del mostrador"); }); } }, icon("copy", 16), "Copiar link"),
+        ),
+        h("p", { class: "small muted", style: "margin:12px 0 0", text: "Solo enseña montos y horas. Si pierdes ese celular, usa «Cerrar en todos lados» en Ajustes." }),
       ),
     );
   }
