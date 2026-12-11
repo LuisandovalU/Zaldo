@@ -507,6 +507,15 @@ button.item:hover { background: var(--surf); border-radius: 12px; }
   color: var(--ink-2);
 }
 .avatar.paid { background: var(--ok-bg); color: var(--ok); }
+.avatar.photo { overflow: hidden; background: var(--surf-2); padding: 0; }
+.avatar.photo img { width: 100%; height: 100%; object-fit: cover; }
+.avatar.sm { width: 34px; height: 34px; border-radius: 50%; font-size: 12.5px; }
+.avatar.xl { width: 84px; height: 84px; border-radius: 24px; font-size: 26px; font-family: var(--display); font-weight: 800; }
+.me { display: inline-flex; border-radius: 50%; text-decoration: none; margin-left: 2px; }
+.me:hover .avatar { box-shadow: 0 0 0 2px var(--line-strong); }
+.photo-row { display: flex; gap: 16px; align-items: center; }
+.photo-row .grow { flex: 1; min-width: 0; }
+.photo-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .avatar.pending { background: var(--warn-bg); color: var(--warn); }
 .item .body { flex: 1; min-width: 0; }
 .item .title { font-weight: 600; font-size: 14.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

@@ -18,6 +18,7 @@ import {
   type PanelDeps,
   type PanelReply,
 } from "../src/panel/index.js";
+import { applyBridgePhoto, imageType, MAX_PHOTO_BYTES, memoryPhotos, photoOwners } from "../src/panel/fotos.js";
 import { memoryStore, type Charge, type Store } from "../src/store.js";
 
 const OWNER = "5215511111111";
@@ -93,7 +94,7 @@ function request(method: string, path: string, body?: unknown, session?: string,
 
 function parse(reply: PanelReply | null): Record<string, any> {
   assert.ok(reply, "el panel debió contestar");
-  return JSON.parse(reply.body) as Record<string, any>;
+  return JSON.parse(String(reply.body)) as Record<string, any>;
 }
 
 function tokenOf(link: string | null): string {
@@ -337,11 +338,70 @@ test("la página del panel sale con su CSP, y su JS y CSS del mismo núcleo", as
   assert.match(page?.type ?? "", /text\/html/);
   assert.ok(page?.body.includes("script-src 'self'"));
   assert.ok(page?.body.includes('data-bot="5215599999999"'));
-  assert.ok(!/<script>/.test(page?.body ?? ""), "sin scripts en línea");
+  assert.ok(!/<script>/.test(String(page?.body ?? "")), "sin scripts en línea");
   const js = await handlePanel(deps, request("GET", "/panel/app.js"));
   assert.match(js?.type ?? "", /javascript/);
   assert.ok(!(js?.body ?? "").includes("innerHTML"), "el panel arma todo con textContent");
   const css = await handlePanel(deps, request("GET", "/panel/app.css"));
   assert.match(css?.type ?? "", /text\/css/);
   assert.equal(await handlePanel(deps, request("GET", "/panelito")), null);
+});
+
+/* ── Foto de perfil ─────────────────────────────────────────────────── */
+
+const JPEG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(60, 1)]);
+const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(60, 2)]);
+
+test("la foto de WhatsApp llega por el puente; la que sube la persona gana; quitarla la borra", async () => {
+  const { store, deps } = setup();
+  const photos = memoryPhotos();
+  deps.photos = photos;
+  const session = await enter(deps);
+
+  applyBridgePhoto(store, photos, OWNER, JPEG.toString("base64"), NOW);
+  let data = parse(await handlePanel(deps, request("GET", "/panel/api/resumen", undefined, session)));
+  assert.equal(data.photo.source, "whatsapp");
+  const image = await handlePanel(deps, request("GET", "/panel/api/foto", undefined, session));
+  assert.equal(image?.type, "image/jpeg");
+  assert.ok(Buffer.isBuffer(image?.body) && image.body.equals(JPEG));
+  assert.equal((await handlePanel(deps, request("GET", "/panel/api/foto")))?.status, 401, "la foto también pide sesión");
+
+  const uploaded = parse(await handlePanel(deps, request("POST", "/panel/api/foto", { image: `data:image/png;base64,${PNG.toString("base64")}` }, session)));
+  assert.equal(uploaded.photo.source, "propia");
+  // El puente ya no la pisa, ni aunque diga que en WhatsApp no hay foto.
+  applyBridgePhoto(store, photos, OWNER, JPEG.toString("base64"), NOW);
+  applyBridgePhoto(store, photos, OWNER, null, NOW);
+  assert.equal(photos.read(OWNER)?.type, "image/png");
+
+  assert.equal(parse(await handlePanel(deps, request("POST", "/panel/api/foto", { remove: true }, session))).ok, true);
+  assert.equal(photos.read(OWNER), null);
+  data = parse(await handlePanel(deps, request("GET", "/panel/api/resumen", undefined, session)));
+  assert.equal(data.photo, null);
+  assert.equal((await handlePanel(deps, request("GET", "/panel/api/foto", undefined, session)))?.status, 404);
+});
+
+test("una foto que no es imagen, o que pesa demasiado, no se guarda", async () => {
+  const { deps } = setup();
+  deps.photos = memoryPhotos();
+  const session = await enter(deps);
+  const svg = Buffer.from("<svg onload=alert(1)>").toString("base64");
+  assert.equal((await handlePanel(deps, request("POST", "/panel/api/foto", { image: `data:image/png;base64,${svg}` }, session)))?.status, 422);
+  assert.equal((await handlePanel(deps, request("POST", "/panel/api/foto", { image: "data:image/svg+xml;base64,AAAA" }, session)))?.status, 422);
+  const big = Buffer.concat([JPEG, Buffer.alloc(MAX_PHOTO_BYTES)]).toString("base64");
+  assert.equal((await handlePanel(deps, request("POST", "/panel/api/foto", { image: `data:image/jpeg;base64,${big}` }, session)))?.status, 422);
+  assert.equal(imageType(Buffer.from("hola")), null);
+});
+
+test("si en WhatsApp ya no hay foto, se quita; «borra mis datos» también borra el archivo", () => {
+  const { store } = setup();
+  const photos = memoryPhotos();
+  applyBridgePhoto(store, photos, OWNER, JPEG.toString("base64"), NOW);
+  applyBridgePhoto(store, photos, OWNER, null, NOW);
+  assert.equal(store.getProfile(OWNER).photo, undefined);
+  assert.equal(photos.read(OWNER), null);
+
+  applyBridgePhoto(store, photos, OWNER, JPEG.toString("base64"), NOW);
+  store.resetOwner(OWNER);
+  photos.sweep(photoOwners(store));
+  assert.equal(photos.read(OWNER), null);
 });

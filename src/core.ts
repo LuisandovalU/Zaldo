@@ -19,6 +19,7 @@ import { loadConfig, type AppConfig } from "./config.js";
 import { applyBankEvent, checkAccounts, handleAccountPage, takeNewAccounts, type AccountDeps } from "./cuenta.js";
 import { handleCounterPage, paymentReturnPage, type CounterDeps } from "./mostrador.js";
 import { handlePanel, type PanelDeps } from "./panel/index.js";
+import { applyBridgePhoto, filePhotos, photoOwners } from "./panel/fotos.js";
 import { fileStore } from "./fileStore.js";
 import {
   ackInbound,
@@ -320,6 +321,8 @@ export function createZaldo(host: CoreHost): ZaldoCore {
         // Cuentas recién registradas en la página, y las que Banxico ya activó.
         for (const notice of takeNewAccounts(store)) enqueue(notice.owner, notice.text);
         for (const notice of await checkAccounts(accounts)) enqueue(notice.owner, notice.text);
+        // Las fotos de quien ya no tiene foto en su perfil (por ejemplo, tras "borra mis datos") se van del disco.
+        photos.sweep(photoOwners(store));
       } catch (error) {
         console.error("zaldo reloj", error instanceof Error ? error.message : error);
       }
@@ -345,7 +348,8 @@ export function createZaldo(host: CoreHost): ZaldoCore {
     botNumber,
     push: (owner, amountCents, phone) => counterPush(flows, owner, amountCents, phone),
   };
-  const panel: PanelDeps = { flows, botNumber, build: CORE_BUILD };
+  const photos = filePhotos(join(dataDir, "zaldo-fotos"));
+  const panel: PanelDeps = { flows, botNumber, build: CORE_BUILD, photos };
 
   const bridgeOk = (request: CoreRequest) => {
     return sameSecret(request.headers["x-zaldo-token"], config.whatsappVerifyToken);
@@ -454,6 +458,23 @@ export function createZaldo(host: CoreHost): ZaldoCore {
         const own = store.getProfile(owner).choiceStyle;
         return own === "buttons" ? "buttons" : own === "text" || own === "poll" ? "text" : CHOICE_STYLE;
       }, canRaw ? variantOf : null) });
+  }
+
+  /** El puente leyó la foto de WhatsApp de quien le escribió (o vio que no tiene, o que es privada). */
+  async function bridgePhoto(request: CoreRequest): Promise<CoreReply> {
+    if (!bridgeOk(request)) return reply(401, "forbidden");
+    const raw = await request.body();
+    if (raw.length > 700_000) return reply(413, "too big");
+    let body: Record<string, unknown>;
+    try {
+      body = JSON.parse(raw.toString("utf8")) as Record<string, unknown>;
+    } catch {
+      return reply(400, "bad json");
+    }
+    const from = String(body.from || "").replace(/\D/g, "");
+    if (!from) return json(400, { ok: false });
+    applyBridgePhoto(store, photos, from, typeof body.image === "string" && body.image ? body.image : null, Date.now());
+    return json(200, { ok: true });
   }
 
   async function metaWebhook(request: CoreRequest): Promise<CoreReply> {
@@ -586,6 +607,7 @@ export function createZaldo(host: CoreHost): ZaldoCore {
     }
     if (method === "POST") {
       if (path === "/zaldo/bridge/inbound") return bridgeInbound(request);
+      if (path === "/zaldo/bridge/photo") return bridgePhoto(request);
       if (path === "/webhooks/whatsapp") return metaWebhook(request);
       if (path === "/webhooks/pey") return peyWebhook(request);
     }

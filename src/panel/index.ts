@@ -30,6 +30,7 @@ import { mexicoDayStart, parsePesosToCents } from "../money.js";
 import { currentPlan, paidThisMonth, PLANS } from "../planes.js";
 import { fold, type Charge, type PanelPrefs, type Profile } from "../store.js";
 import { epochOf, openSession, sessionOwner } from "./acceso.js";
+import { dropPhoto, savePhoto, type PhotoStore } from "./fotos.js";
 import { PANEL_CSS, PANEL_JS, PANEL_VERSION } from "./assets.js";
 
 export { openSession, panelLink, PANEL_LINK_TTL_MS, PANEL_SESSION_MS, sessionOwner } from "./acceso.js";
@@ -43,6 +44,8 @@ export interface PanelDeps {
   /** El número de WhatsApp del bot, para el botón de "pedir mi acceso". */
   botNumber?: () => string | null;
   build?: string;
+  /** Dónde viven las fotos de perfil. Sin esto, el panel usa iniciales. */
+  photos?: PhotoStore;
 }
 
 export interface PanelRequest {
@@ -56,7 +59,7 @@ export interface PanelRequest {
 export interface PanelReply {
   status: number;
   type: string;
-  body: string;
+  body: string | Buffer;
 }
 
 /* ── Límite por IP para entrar ──────────────────────────────────────── */
@@ -311,6 +314,8 @@ export function summary(deps: PanelDeps, owner: string, now: number): Record<str
       phone: profile.phone ?? null,
     },
     prefs: prefsOut(profile.panel),
+    // Solo una marca para saber si cambió: la imagen se pide aparte, con la sesión.
+    photo: profile.photo && deps.photos ? { v: profile.photo.sha, source: profile.photo.source } : null,
     goalCents: profile.dailyGoalCents ?? 0,
     plan: {
       id: plan.id,
@@ -414,7 +419,7 @@ function json(status: number, value: unknown): PanelReply {
   return { status, type: JSON_TYPE, body: JSON.stringify(value) };
 }
 
-async function readJson(request: PanelRequest, max = 8192): Promise<Record<string, unknown> | null> {
+async function readJson(request: PanelRequest, max: number = 8192): Promise<Record<string, unknown> | null> {
   const raw = await request.body();
   if (raw.length > max) return null;
   try {
@@ -436,7 +441,7 @@ export function panelShell(botNumber: string): string {
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0a0a0c" media="(prefers-color-scheme: dark)">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self'; base-uri 'none'; form-action 'none'">
 <title>Mi panel · Zaldo</title>
 <link rel="icon" type="image/png" href="/assets/zaldo-cube.png">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Manrope:wght@600;700;800&display=swap">
@@ -540,6 +545,28 @@ export async function handlePanel(deps: PanelDeps, request: PanelRequest): Promi
     }
     flows.store.setProduct({ owner, name, priceCents: price ?? 0 });
     return json(200, { ok: true });
+  }
+
+  if (route === "foto" && method === "GET") {
+    const photo = flows.store.getProfile(owner).photo && deps.photos ? deps.photos.read(owner) : null;
+    return photo ? { status: 200, type: photo.type, body: photo.bytes } : json(404, { ok: false });
+  }
+
+  if (route === "foto" && method === "POST") {
+    if (!deps.photos) return json(503, { ok: false });
+    // La foto llega ya recortada y comprimida por el navegador (unos 30 KB), como data URL.
+    const body = await readJson(request, 700_000);
+    if (!body) return json(413, { ok: false, error: "pesada" });
+    if (body.remove === true) {
+      dropPhoto(flows.store, deps.photos, owner);
+      return json(200, { ok: true, photo: null });
+    }
+    const match = typeof body.image === "string" ? /^data:image\/(?:jpeg|png|webp);base64,([A-Za-z0-9+/=]+)$/.exec(body.image) : null;
+    if (!match?.[1]) return json(422, { ok: false, error: "formato" });
+    const error = savePhoto(flows.store, deps.photos, owner, Buffer.from(match[1], "base64"), "propia", now);
+    if (error) return json(422, { ok: false, error });
+    const photo = flows.store.getProfile(owner).photo;
+    return json(200, { ok: true, photo: photo ? { v: photo.sha, source: photo.source } : null });
   }
 
   if (route === "cuenta" && method === "POST") {

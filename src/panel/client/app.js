@@ -63,6 +63,8 @@
     period: "hoy",
     online: true,
     lastLoad: 0,
+    photoV: null,
+    photoUrl: null,
   };
 
   /* ── Utilidades ───────────────────────────────────────────────── */
@@ -476,6 +478,7 @@
         state.lastLoad = Date.now();
         applyTheme();
         if (before && quiet) announcePaid(before, data);
+        syncPhoto();
         renderChrome();
         if (quiet) {
           if (!document.querySelector("dialog[open]") && !isTyping()) renderMain();
@@ -496,6 +499,37 @@
     var copy = {};
     for (var k in data) if (k !== "now" && k !== "status") copy[k] = data[k];
     return JSON.stringify(copy);
+  }
+  /** La foto se pide aparte, con la sesión, y solo cuando cambió. */
+  function syncPhoto() {
+    var want = state.data && state.data.photo ? state.data.photo.v : null;
+    if (want === state.photoV) return;
+    state.photoV = want;
+    if (!want) {
+      setPhotoUrl(null);
+      return;
+    }
+    fetch("/panel/api/foto?v=" + encodeURIComponent(want), { headers: { Authorization: "Bearer " + state.session }, cache: "no-store", credentials: "omit" })
+      .then(function (res) {
+        return res.ok ? res.blob() : null;
+      })
+      .then(function (blob) {
+        setPhotoUrl(blob ? URL.createObjectURL(blob) : null);
+      })
+      .catch(function () {});
+  }
+  function setPhotoUrl(url) {
+    if (state.photoUrl) URL.revokeObjectURL(state.photoUrl);
+    state.photoUrl = url;
+    renderChrome();
+    if (state.route === "ajustes") renderMain();
+  }
+  /** La cara de quien usa el panel: su foto, o sus iniciales. */
+  function meAvatar(cls) {
+    var d = state.data || { me: {} };
+    var name = d.me.name || d.me.business || "Z";
+    if (state.photoUrl) return h("span", { class: "avatar photo " + (cls || "") }, h("img", { src: state.photoUrl, alt: "" }));
+    return h("span", { class: "avatar " + (cls || ""), text: initials(name) });
   }
   function isTyping() {
     var el = document.activeElement;
@@ -555,6 +589,7 @@
         h("span", { class: "live" }, h("i"), h("span", { text: "En vivo" })),
         h("button", { class: "btn sm new", onclick: openCharge }, icon("plus", 16), "Nuevo cobro"),
         h("button", { class: "icon-btn open-chat", "aria-label": "Abrir chat con Zaldo", onclick: function () { openChat(); } }, icon("spark")),
+        (els.me = h("a", { class: "me", href: "#ajustes", "aria-label": "Tu perfil y ajustes" })),
       ),
     );
     els.content = h("div", { class: "content", id: "contenido", tabindex: "-1" });
@@ -588,9 +623,8 @@
     var title = d.me.business || (d.me.name ? "Hola, " + d.me.name : "Mi panel");
     els.brandName.textContent = title;
     els.brandSub.textContent = "Plan " + d.plan.name + (d.bank && d.bank.status === "ACTIVE" ? " · cuenta •••• " + d.bank.last4 : "");
-    clear(els.who).appendChild(
-      h("div", { class: "avatar", text: initials(d.me.name || d.me.business || "Z") }),
-    );
+    clear(els.who).appendChild(meAvatar());
+    clear(els.me).appendChild(meAvatar("sm"));
     els.who.appendChild(h("div", { class: "body" }, h("b", { text: d.me.name || "Tu negocio" }), h("span", { text: d.me.phone ? phoneText(d.me.phone) : "Plan " + d.plan.name })));
     document.title = (d.me.business ? d.me.business + " · " : "") + "Panel Zaldo";
   }
@@ -1315,6 +1349,31 @@
     });
     left.appendChild(card("Tarjetas del inicio", h("button", { class: "more", onclick: resetWidgets }, "Restablecer"), rows));
 
+    var picker = h("input", { type: "file", accept: "image/*", class: "sr", "aria-label": "Elegir foto", onchange: function (e) { pickPhoto(e.target.files && e.target.files[0]); e.target.value = ""; } });
+    left.insertBefore(
+      card(
+        "Tu foto",
+        null,
+        h(
+          "div",
+          { class: "photo-row" },
+          meAvatar("xl"),
+          h(
+            "div",
+            { class: "stack grow" },
+            h("p", { class: "small muted", style: "margin:0", text: d.photo && d.photo.source === "propia" ? "La que subiste. Solo se ve en tu panel." : d.photo ? "La de tu WhatsApp. Puedes subir otra o tu logo." : "Si tu foto de WhatsApp es pública, aparece sola. O sube la que quieras, como tu logo." }),
+            h(
+              "div",
+              { class: "photo-actions" },
+              h("button", { class: "btn sm", type: "button", onclick: function () { picker.click(); } }, icon("edit", 16), d.photo ? "Cambiar" : "Subir foto"),
+              d.photo ? h("button", { class: "btn sm ghost", type: "button", onclick: removePhoto }, "Quitar") : null,
+              picker,
+            ),
+          ),
+        ),
+      ),
+      left.firstChild,
+    );
     var name = h("input", { class: "input", name: "name", value: d.me.name || "", maxlength: 60, autocomplete: "name" });
     var business = h("input", { class: "input", name: "business", value: d.me.business || "", maxlength: 80, autocomplete: "organization" });
     var goal = h("input", { class: "input", name: "goal", inputmode: "decimal", value: d.goalCents ? pesosText(d.goalCents) : "", placeholder: "Ej. 2000" });
@@ -1418,6 +1477,47 @@
         h("button", { class: "menu-item", onclick: logout }, h("span", { class: "ico" }, icon("logout")), h("span", { class: "body" }, "Cerrar sesión", h("span", { class: "sub", text: "En este dispositivo" }))),
       ),
     );
+  }
+
+  /** Recorta al centro, la deja en 320×320 y la comprime: sube ~30 KB y sin los datos de la cámara (EXIF). */
+  function pickPhoto(file) {
+    if (!file) return;
+    if (!/^image\//.test(file.type)) return toast("Elige una imagen");
+    var url = URL.createObjectURL(file);
+    var img = new Image();
+    img.onload = function () {
+      var size = 320;
+      var canvas = document.createElement("canvas");
+      canvas.width = size;
+      canvas.height = size;
+      var ctx = canvas.getContext("2d");
+      var side = Math.min(img.naturalWidth, img.naturalHeight);
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(0, 0, size, size);
+      ctx.drawImage(img, (img.naturalWidth - side) / 2, (img.naturalHeight - side) / 2, side, side, 0, 0, size, size);
+      URL.revokeObjectURL(url);
+      toast("Subiendo tu foto…");
+      api("foto", { method: "POST", body: { image: canvas.toDataURL("image/jpeg", 0.86) } }).then(function (res) {
+        if (!res.ok) return toast(res.error && res.error.length > 12 ? res.error : "No se pudo subir la foto");
+        state.data.photo = res.photo;
+        syncPhoto();
+        toast("Listo, ya tienes foto");
+      }, function () {});
+    };
+    img.onerror = function () {
+      URL.revokeObjectURL(url);
+      toast("No pude abrir esa imagen");
+    };
+    img.src = url;
+  }
+  function removePhoto() {
+    api("foto", { method: "POST", body: { remove: true } }).then(function (res) {
+      if (!res.ok) return toast("No se pudo quitar");
+      state.data.photo = null;
+      syncPhoto();
+      renderMain();
+      toast("Foto quitada");
+    }, function () {});
   }
 
   function logout() {

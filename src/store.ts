@@ -152,6 +152,8 @@ export interface Profile {
   planWanted?: { plan: PlanId; at: number };
   /** Cómo quiere ver su panel web, y desde cuándo valen sus sesiones. */
   panel?: PanelPrefs;
+  /** Su foto para el panel: la de su WhatsApp, o la que subió (esa gana). La imagen vive aparte, en data/zaldo-fotos. */
+  photo?: { source: "whatsapp" | "propia"; at: number; sha: string };
 }
 
 /** Lo que cada quien personaliza de su panel web (/panel). */
