@@ -173,6 +173,8 @@ export interface PanelPrefs {
 export interface BankLink {
   id: string;
   last4: string;
+  /** Los 3 primeros dígitos de la CLABE: la clave de su banco, para la guía del CEP. */
+  bankCode?: string;
   holder: string;
   status: "PENDING" | "PROCESSING" | "ACTIVE" | "ERROR";
   error: string | null;

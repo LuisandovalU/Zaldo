@@ -16,6 +16,7 @@
  * La imagen la lee un modelo con visión; lo que decide el veredicto es este
  * código, cruzando contra pey y el libro.
  */
+import { cepGuide } from "./cep.js";
 import type { AppConfig } from "./config.js";
 import { formatMxn } from "./money.js";
 import type { PeyTransaction } from "./pey.js";
@@ -181,6 +182,8 @@ export interface VerifyInput {
   payments: PeyTransaction[];
   /** Los últimos 4 de su cuenta propia, si la tiene. */
   ownLast4: string | null;
+  /** Los 3 primeros dígitos de su CLABE (la clave de su banco), si los tenemos. */
+  ownBankCode?: string | null;
   now: number;
   /** El nombre con que se le dice a quien pagó, si el cobro tiene uno. */
   payerLabel?: (charge: Charge) => string;
@@ -296,7 +299,15 @@ export function verifyReceipt(input: VerifyInput): Verdict {
   if (flags.length) lines.push("", `Señales raras: ${flags.slice(0, 4).join("; ")}.`);
   lines.push(
     "",
-    "Compruébalo en el CEP de Banxico (banxico.org.mx/cep) con la fecha, la clave de rastreo, el banco que envía, el monto y tu CLABE. Si ahí no aparece, el pago no existe: no entregues.",
+    cepGuide({
+      date: reading.date,
+      trackingKey: reading.trackingKey,
+      amountCents: reading.amountCents,
+      fromBank: reading.fromBank,
+      toBank: reading.toBank,
+      ownBankCode: input.ownBankCode ?? null,
+      ownLast4: input.ownLast4,
+    }),
   );
   return { kind: "sin_confirmar", text: lines.join("\n") };
 }

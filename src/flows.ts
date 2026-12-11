@@ -1207,6 +1207,7 @@ async function onImage(deps: FlowDeps, inbound: Extract<Inbound, { type: "image"
     reading,
     payments,
     ownLast4: ownBank(deps.store, owner)?.last4 ?? null,
+    ownBankCode: ownBank(deps.store, owner)?.bankCode ?? null,
     now,
     payerLabel: (charge) =>
       charge.payerName === PAYER_SELF ? "a ti" : charge.payerName === PAYER_OPEN ? "" : isNumberLabel(charge.payerName) ? `al ${charge.payerName}` : `a ${charge.payerName}`,

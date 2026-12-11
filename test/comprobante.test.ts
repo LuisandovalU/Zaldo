@@ -4,6 +4,7 @@
  */
 import assert from "node:assert/strict";
 import test from "node:test";
+import { cepGuide, cepInstitutionByClabePrefix, cepInstitutionByName } from "../src/cep.js";
 import { bankName, parseReading, verifyReceipt, type ReceiptReading } from "../src/comprobante.js";
 import type { AppConfig } from "../src/config.js";
 import { _resetReceiptLimits, ackInbound, handleInbound, type FlowDeps, type PeyPort } from "../src/flows.js";
@@ -172,12 +173,69 @@ test("no pasó por Zaldo: dice qué leyó, las señales raras y cómo comprobarl
       "",
       "Señales raras: la fecha u hora es posterior a este momento; no se ve la clave de rastreo, y todo pago SPEI la trae; la cuenta que recibe termina en 9876 y la tuya en 1111; el monto tiene otra letra.",
       "",
-      "Compruébalo en el CEP de Banxico (banxico.org.mx/cep) con la fecha, la clave de rastreo, el banco que envía, el monto y tu CLABE. Si ahí no aparece, el pago no existe: no entregues.",
+      "Compruébalo en el CEP de Banxico, toma un minuto: banxico.org.mx/cep",
+      "• Fecha de operación: 12-12-2026",
+      "• Clave de rastreo: la que diga el comprobante (pídesela a quien pagó)",
+      "• Institución emisora: BBVA MEXICO",
+      "• Institución receptora: NUBANK",
+      "• Cuenta beneficiaria: tu CLABE (la que termina en 1111)",
+      "• Monto: 350.00",
+      "Si Banxico dice que no encontró la operación, ese pago de $350.00 no existe: no entregues.",
     ].join("\n"),
   );
   assert.equal(verify(memoryStore(), { ...reading(), isReceipt: false }).kind, "no_es");
   assert.equal(verify(memoryStore(), reading({ amountCents: null })).kind, "no_es");
   assert.equal(verify(memoryStore(), null).kind, "no_es");
+});
+
+test("la guía del CEP usa los nombres del formulario de Banxico", () => {
+  // Como lo escriben las apps y la gente, al nombre exacto del catálogo del CEP.
+  const names: [string, string | null][] = [
+    ["BBVA México", "BBVA MEXICO"],
+    ["Bancomer", "BBVA MEXICO"],
+    ["Citibanamex", "BANAMEX"],
+    ["Nu", "NUBANK"],
+    ["Nu México", "NUBANK"],
+    ["Mercado Pago", "Mercado Pago W"],
+    ["Spin by OXXO", "SPIN BY OXXO"],
+    ["Banco Azteca", "AZTECA"],
+    ["BanCoppel", "BANCOPPEL"],
+    ["Banorte", "BANORTE"],
+    ["Santander", "SANTANDER"],
+    ["Hey Banco", "HEY BANCO"],
+    ["Banco del Bienestar", "BaBien"],
+    ["Inbursa", "INBURSA"],
+    ["Banco Inventado", null],
+    ["", null],
+  ];
+  for (const [name, expected] of names) assert.equal(cepInstitutionByName(name), expected, name);
+  // La CLABE dice su banco en sus 3 primeros dígitos.
+  assert.equal(cepInstitutionByClabePrefix("072"), "BANORTE");
+  assert.equal(cepInstitutionByClabePrefix("012"), "BBVA MEXICO");
+  assert.equal(cepInstitutionByClabePrefix("638"), "NUBANK");
+  assert.equal(cepInstitutionByClabePrefix("646"), "STP");
+  assert.equal(cepInstitutionByClabePrefix("999"), null);
+  // El banco de su CLABE manda sobre lo que diga la captura.
+  const guide = cepGuide({
+    date: "2026-12-11",
+    trackingKey: "MBAN01002512110012345678",
+    amountCents: 35_050,
+    fromBank: "Mercado Pago",
+    toBank: "Nu",
+    ownBankCode: "072",
+    ownLast4: "4321",
+  });
+  assert.match(guide, /• Fecha de operación: 11-12-2026/);
+  assert.match(guide, /• Clave de rastreo: MBAN01002512110012345678/);
+  assert.match(guide, /• Institución emisora: Mercado Pago W/);
+  assert.match(guide, /• Institución receptora: BANORTE/);
+  assert.match(guide, /• Cuenta beneficiaria: tu CLABE \(la que termina en 4321\)/);
+  assert.match(guide, /• Monto: 350\.50/);
+  // Lo que no se sabe se dice, no se inventa.
+  const blind = cepGuide({ date: null, trackingKey: null, amountCents: 10_000, fromBank: "Banco Raro", toBank: null, ownBankCode: null, ownLast4: null });
+  assert.match(blind, /• Institución emisora: la de Banco Raro/);
+  assert.match(blind, /• Institución receptora: tu banco/);
+  assert.match(blind, /• Cuenta beneficiaria: tu CLABE, o el número de tarjeta o celular donde te pagaron/);
 });
 
 function config(over: Partial<AppConfig> = {}): AppConfig {

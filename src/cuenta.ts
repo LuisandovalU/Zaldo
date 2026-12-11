@@ -195,7 +195,7 @@ ${error ? `<div class="alert bad" role="alert">${esc(error)}</div>` : ""}
 <span>Soy titular de esta cuenta y autorizo a Zaldo a registrarla en pey para recibir mis cobros CoDi.</span></label>
 <button type="submit">Registrar mi cuenta</button>
 </form>
-<p class="note">Tu CLABE viaja cifrada y se entrega a pey, el proveedor de pagos que la registra ante Banxico. Zaldo solo conserva sus últimos 4 dígitos. Con una CLABE solo se puede depositar, nunca retirar.</p>`;
+<p class="note">Tu CLABE viaja cifrada y se entrega a pey, el proveedor de pagos que la registra ante Banxico. Zaldo solo conserva sus últimos 4 dígitos y la clave de tu banco (los 3 primeros). Con una CLABE solo se puede depositar, nunca retirar.</p>`;
 }
 
 function bankCard(bank: BankLink): string {
@@ -284,6 +284,7 @@ export async function handleAccountPage(deps: AccountDeps, request: PageRequest)
   const bank: BankLink = {
     id: created.id,
     last4: values.clabe.slice(-4),
+    bankCode: values.clabe.slice(0, 3),
     holder: values.name,
     status: created.codiStatus ?? "PENDING",
     error: null,
