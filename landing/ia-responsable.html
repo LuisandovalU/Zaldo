@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>IA responsable · Zaldo</title>
+  <meta name="description" content="Cómo usa Zaldo la inteligencia artificial, punto por punto frente a la Recomendación sobre la Ética de la Inteligencia Artificial de la UNESCO." />
+  <link rel="icon" type="image/png" href="assets/zaldo-cube.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=Manrope:wght@700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="legal.css?v=1" />
+</head>
+<body>
+  <header class="doc-top">
+    <div class="doc-top-inner">
+      <a class="doc-brand" href="/"><img src="assets/zaldo-cube.png" alt="" width="30" height="30" />ZALDO</a>
+      <a class="doc-cta" href="https://wa.me/525649774094?text=Hola%20Zaldo">Escríbele a Zaldo</a>
+    </div>
+  </header>
+
+  <main>
+    <p class="doc-kicker">IA responsable</p>
+    <h1>El modelo conversa; la caja decide</h1>
+    <p class="doc-lede">Zaldo usa inteligencia artificial para entender lo que le pides por texto o nota de voz. Hasta ahí llega la IA: los montos, los topes y la decisión de cobrar los pone código que se puede revisar, y el último sí siempre es tuyo.</p>
+    <p class="doc-date">Última actualización: 11 de diciembre de 2026.</p>
+
+    <div class="doc-box">
+      <p>Tomamos como guía la <a href="https://www.unesco.org/es/artificial-intelligence/recommendation-ethics">Recomendación sobre la Ética de la Inteligencia Artificial</a> de la UNESCO (2021), que México adoptó con los demás Estados miembros. Abajo va cada uno de sus diez principios y lo que hace Zaldo para cumplirlo. Todo se puede comprobar en el <a href="https://github.com/LuisandovalU/Zaldo">código abierto del proyecto</a>.</p>
+    </div>
+
+    <h2>1. Proporcionalidad e inocuidad</h2>
+    <p>La IA hace solo lo que hace falta: entender una petición en español coloquial y proponer una acción. No decide montos, no aprueba cobros y no da consejos financieros. Usamos un modelo chico y barato, del tamaño de la tarea.</p>
+
+    <h2>2. Seguridad y protección</h2>
+    <ul>
+      <li>Cada monto que propone el modelo se coteja contra lo que la persona escribió de verdad; si no cuadra, el cobro no se arma.</li>
+      <li>Hay topes por cobro y por día, y cada mensaje se procesa una sola vez para que un reintento no duplique un cobro.</li>
+      <li>Los avisos de pago de WhatsApp y de Pey solo cuentan si traen una firma válida.</li>
+    </ul>
+
+    <h2>3. Equidad y no discriminación</h2>
+    <p>Zaldo está hecho para quien hoy se queda fuera de los pagos digitales: la tiendita, la estética, quien vende por catálogo. Entiende notas de voz para quien no escribe a gusto, habla español de México, no pide terminal ni tarjeta, y tiene un plan gratis. El modelo no decide a quién se le cobra ni cuánto, así que no puede tratar distinto a nadie por cómo escribe.</p>
+
+    <h2>4. Sostenibilidad</h2>
+    <p>Elegimos un modelo pequeño y solo lo llamamos cuando hay que entender un mensaje. Confirmar y Cancelar, los avisos de pago y los pagos con el QR de mostrador o NFC no pasan por la IA.</p>
+
+    <h2>5. Privacidad y protección de datos</h2>
+    <ul>
+      <li>La CLABE se captura en una página aparte y se entrega a Pey: nunca pasa por el chat ni por el modelo.</li>
+      <li>El modelo solo ve los últimos mensajes de la conversación; el audio de las notas de voz no se guarda.</li>
+      <li>No usamos tus datos para entrenar modelos, y «borra mis datos» borra tu información. Detalle en el <a href="privacidad.html">Aviso de Privacidad</a>.</li>
+    </ul>
+
+    <h2>6. Supervisión y decisión humanas</h2>
+    <p>Ningún cobro sale sin que la persona toque <strong>Confirmar</strong> en una tarjeta que dice el monto, el concepto y a quién le llega. Los botones de Confirmar y Cancelar no pasan por el modelo. Un cobro recurrente se autoriza una vez y se pausa solo si el cliente no paga tres veces seguidas.</p>
+
+    <h2>7. Transparencia y explicabilidad</h2>
+    <ul>
+      <li>Zaldo dice que es un asistente con inteligencia artificial si alguien pregunta con quién está hablando.</li>
+      <li>Cada cobro se explica antes de salir, con su desglose, y cada «Ya cayó» dice cuánto, de quién y por qué.</li>
+      <li>Cuando algo falla, Zaldo dice qué pasó con palabras normales, no con un código de error.</li>
+    </ul>
+
+    <h2>8. Responsabilidad y rendición de cuentas</h2>
+    <p>Cada cobro queda en un libro con su estado y su número de referencia CoDi. Un panel interno lo concilia contra Pey y marca cualquier diferencia: pagado en un lado y no en el otro, montos distintos o dinero que entró sin cobro. El dinero nunca pasa por Zaldo, así que no hay saldos nuestros que auditar.</p>
+
+    <h2>9. Sensibilización y educación</h2>
+    <p>Zaldo enseña CoDi usándolo: la primera vez sugiere un cobro de un centavo a tu propio celular para que veas cómo llega la notificación y cómo cae el pago, sin arriesgar dinero.</p>
+
+    <h2>10. Gobernanza y colaboración</h2>
+    <p>El código es abierto y las reglas de cobro tienen pruebas automáticas que corren antes de cada publicación: si una falla, no se publica. Cualquier persona puede revisar cómo decide Zaldo y proponer cambios.</p>
+
+    <h2>Lo que la IA puede hacer mal</h2>
+    <p>Un modelo puede entender mal un nombre, un concepto o una cantidad. Por eso la tarjeta de confirmación existe: léela antes de confirmar. Si Zaldo entendió algo mal, díselo («no, era a Juan») y vuelve a armar el cobro. Si algo te parece raro, escríbenos al <a href="https://wa.me/525649774094?text=Algo%20raro%20con%20Zaldo">+52 56 4977 4094</a>.</p>
+  </main>
+
+  <footer class="doc-foot">
+    <div class="doc-foot-inner">
+      <a href="/">Inicio</a>
+      <a href="/#precios">Precios</a>
+      <a href="terminos.html">Términos</a>
+      <a href="privacidad.html">Privacidad</a>
+      <a href="ia-responsable.html">IA responsable</a>
+    </div>
+  </footer>
+</body>
+</html>
