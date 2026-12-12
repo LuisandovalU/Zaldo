@@ -5229,3 +5229,152 @@ summary:focus-visible {
 @media (prefers-reduced-motion: reduce) {
   .price-card, .price-card:hover { transition: none; transform: none; }
 }
+
+/* Captura reenviada de un comprobante (demo del verificador) */
+.msg-shot {
+  padding: 4px 4px 6px;
+  max-width: 62%;
+}
+
+.msg-shot .fwd-label {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px 4px;
+  font-size: 0.62rem;
+  font-style: italic;
+  color: rgba(255, 255, 255, 0.72);
+}
+
+.msg-shot .fwd-label svg {
+  width: 11px;
+  height: 11px;
+}
+
+.msg-shot .msg-meta {
+  padding-right: 6px;
+}
+
+.receipt-shot {
+  border-radius: 13px;
+  background: #ffffff;
+  color: #1f2433;
+  padding: 7px 10px 10px;
+  font-size: 0.5rem;
+  line-height: 1.35;
+  overflow: hidden;
+}
+
+.rs-status {
+  display: flex;
+  justify-content: space-between;
+  font-weight: 700;
+  font-size: 0.48rem;
+  margin-bottom: 6px;
+}
+
+.rs-bars {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 1px;
+}
+
+.rs-bars i {
+  width: 2px;
+  background: #1f2433;
+  border-radius: 1px;
+}
+
+.rs-bars i:nth-child(1) { height: 3px; }
+.rs-bars i:nth-child(2) { height: 4px; }
+.rs-bars i:nth-child(3) { height: 5px; }
+.rs-bars i:nth-child(4) { height: 6px; opacity: 0.35; }
+
+.rs-top {
+  color: #4b5bd6;
+  margin-bottom: 7px;
+}
+
+.rs-top b {
+  color: #1f2433;
+}
+
+.rs-bank {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-weight: 800;
+  font-size: 0.6rem;
+  color: #2a3b9e;
+  margin-bottom: 6px;
+}
+
+.rs-logo {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #3d5afe, #22c3e6);
+}
+
+.rs-date {
+  color: #6b7080;
+  padding-bottom: 6px;
+  border-bottom: 1px solid #e3e6f0;
+}
+
+.rs-amount {
+  font-size: 1rem;
+  font-weight: 800;
+  padding: 6px 0;
+  border-bottom: 1px solid #e3e6f0;
+  margin-bottom: 5px;
+}
+
+.rs-amount small {
+  font-size: 0.6rem;
+}
+
+.rs-party {
+  display: flex;
+  gap: 6px;
+  align-items: flex-start;
+  margin: 4px 0;
+}
+
+.rs-party b,
+.rs-row b {
+  display: block;
+  font-weight: 700;
+}
+
+.rs-party em {
+  font-style: normal;
+  color: #6b7080;
+}
+
+.rs-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  margin-top: 2px;
+  border-radius: 50%;
+  background: #3d5afe;
+}
+
+.rs-dot-to {
+  background: #ffffff;
+  border: 1.5px solid #3d5afe;
+}
+
+.rs-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+  padding-top: 4px;
+  margin-top: 4px;
+  border-top: 1px solid #e3e6f0;
+}
+
+.rs-row span {
+  color: #6b7080;
+}

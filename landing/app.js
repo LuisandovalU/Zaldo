@@ -962,6 +962,7 @@ function getPresetConfig(preset) {
       mode: 'text',
       splash: 'Reenvía la captura de un «ya te pagué» y Zaldo te dice si el pago es real.',
       openingChip: 'Revisando el comprobante',
+      attachmentHtml: buildReceiptShotHtml(),
       userPrompt: '¿Es real esta captura de $1,200?',
       readyHint: 'Toca para repetir',
       readyChip: 'Cruzado contra CoDi',
@@ -993,6 +994,23 @@ function getPresetConfig(preset) {
       );
     },
   };
+}
+
+// Captura de un comprobante de transferencia, maquetada (banco y personas ficticios):
+// es lo que el negocio reenvía a Zaldo cuando le dicen «ya te pagué»
+function buildReceiptShotHtml() {
+  return `<div class="fwd-label"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 5l7 7-7 7v-4.2c-5 0-8.4 1.6-11 5.2 1-5 4-10 11-11V5z" fill="currentColor"/></svg>Reenviado</div>
+    <div class="receipt-shot" role="img" aria-label="Captura de un comprobante de transferencia por $1,200.00 de Luis Ramírez">
+      <div class="rs-status"><span>12:38</span><span class="rs-bars"><i></i><i></i><i></i><i></i></span></div>
+      <div class="rs-top">‹ <b>Comprobante de transferencia</b></div>
+      <div class="rs-bank"><span class="rs-logo"></span>Banco Ejemplo</div>
+      <div class="rs-date">11/diciembre/2026 a las 12:38</div>
+      <div class="rs-amount">$ 1,200.00 <small>MXN</small></div>
+      <div class="rs-party"><span class="rs-dot"></span><div><b>Luis Ramírez</b><em>CLABE ****4821</em></div></div>
+      <div class="rs-party"><span class="rs-dot rs-dot-to"></span><div><b>Ana López</b><em>CLABE ****0417</em></div></div>
+      <div class="rs-row"><span>Clave de rastreo</span><b>BEJ2612110038715</b></div>
+      <div class="rs-row"><span>Concepto</span><b>Pedido</b></div>
+    </div>`;
 }
 
 // El mensaje ya salió: Zaldo lo lee (palomitas azules), escribe y contesta
@@ -1076,6 +1094,7 @@ function runTextLiveFlow(cfg) {
   if (prefersReducedMotion) {
     chat.innerHTML = '';
     prependChatChrome();
+    if (cfg.attachmentHtml) appendMessage(cfg.attachmentHtml, 'user', 'msg-shot');
     appendMessage(cfg.userPrompt, 'user');
     cfg.deliverReply();
     setInputText(cfg.readyHint);
@@ -1084,11 +1103,20 @@ function runTextLiveFlow(cfg) {
   }
 
   setStageChip(cfg.openingChip);
+  // Si trae captura, primero llega reenviada y luego se escribe la pregunta
+  let lead = 0;
+  if (cfg.attachmentHtml) {
+    scheduleDemo(() => {
+      dismissSplash();
+      appendMessage(cfg.attachmentHtml, 'user', 'msg-shot');
+    }, 420);
+    lead = 1300;
+  }
   // Toca la caja de texto: sube el teclado y empieza a escribir
   scheduleDemo(() => {
     if (composerChrome) composerChrome.classList.add('is-keyboard-open');
-  }, 420);
-  scheduleDemo(() => typePrompt(cfg.userPrompt, () => sendTypedMessage(cfg)), 420 + 320);
+  }, lead + 420);
+  scheduleDemo(() => typePrompt(cfg.userPrompt, () => sendTypedMessage(cfg)), lead + 420 + 320);
 }
 
 function runVoiceLiveFlow(cfg) {
