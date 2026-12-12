@@ -36,7 +36,7 @@ import {
   quotaLine,
 } from "./planes.js";
 import { counterLink } from "./mostrador.js";
-import { cepVerdict, verifyReceipt, type ReceiptReader, type ReceiptReading } from "./comprobante.js";
+import { cepVerdict, unconfirmedText, verifyReceipt, type CepMissing, type ReceiptReader, type ReceiptReading, type Verdict } from "./comprobante.js";
 import { cepCodeByClabePrefix, cepCodeByName, type CepLookup, type CepQuery, type CepResult } from "./cep.js";
 import { bocinaLink, panelLink } from "./panel/acceso.js";
 import { toTenDigits } from "./phone.js";
@@ -52,7 +52,7 @@ import {
   type QrInput,
   type QrResult,
 } from "./pey.js";
-import { Store, type Charge, type ChargeMethod, type Recurring, type TurnTool } from "./store.js";
+import { Store, type Charge, type ChargeMethod, type PayAccount, type Recurring, type TurnTool } from "./store.js";
 
 export interface PeyPort extends AccountPey {
   push(input: PushInput): Promise<PushResult>;
@@ -866,6 +866,8 @@ async function onText(deps: FlowDeps, owner: string, text: string): Promise<Outb
   if (panel) return panel;
   const bocina = onBocinaLink(deps, owner, clean, now);
   if (bocina) return bocina;
+  const banxico = await onCepAnswer(deps, owner, clean, now);
+  if (banxico) return banxico;
   const planned = await onPlan(deps, owner, clean, now);
   if (planned) return planned;
   const answered = await onConfirmWord(deps, owner, clean);
@@ -1163,8 +1165,19 @@ const receiptLog = new Map<string, number[]>();
 /** La imagen más grande que se lee: una captura de WhatsApp pesa unos cientos de KB. */
 const MAX_IMAGE_BYTES = 6_000_000;
 
+/**
+ * La última captura que no se pudo buscar en Banxico porque le faltaba algo:
+ * si en los siguientes minutos manda la clave de rastreo o la cuenta, se busca
+ * con eso. Vive en memoria: es solo para el ida y vuelta de esa conversación.
+ */
+const pendingReceipts = new Map<string, { reading: ReceiptReading; at: number }>();
+const PENDING_RECEIPT_MS = 30 * 60_000;
+/** Las cuentas que se guardan por persona para buscar comprobantes. */
+const MAX_PAY_ACCOUNTS = 10;
+
 export function _resetReceiptLimits(): void {
   receiptLog.clear();
+  pendingReceipts.clear();
 }
 
 /**
@@ -1219,30 +1232,180 @@ async function onImage(deps: FlowDeps, inbound: Extract<Inbound, { type: "image"
   });
   // Lo que pey y el libro no confirman, lo busca en el CEP de Banxico.
   if (reading && (verdict.kind === "sin_confirmar" || verdict.kind === "pendiente")) {
-    const check = await checkCep(deps, owner, reading);
-    if (check) verdict = cepVerdict(verdict, reading, check, now) ?? verdict;
+    verdict = await withBanxico(deps, owner, reading, verdict, now);
   }
   return say(verdict.text);
 }
 
 /**
- * Consulta el CEP solo si tiene todo lo que Banxico pide: la fecha, la clave
- * de rastreo, el monto, el banco que envió y la CLABE de su cuenta activa. La
- * CLABE completa se pide a pey en el momento y no se guarda en ningún lado.
+ * Banxico primero: si con lo que hay (la captura, su CLABE de pey, las cuentas
+ * que ya nos dio) se puede buscar, se busca. Si falta algo, se dice qué leyó,
+ * lo raro que se ve, y se pide justo lo que falta; la captura queda esperando
+ * esa respuesta. Una transferencia dentro del mismo banco no pasa por el SPEI:
+ * se dice así, sin pedir nada.
  */
-async function checkCep(
+async function withBanxico(deps: FlowDeps, owner: string, reading: ReceiptReading, verdict: Verdict, now: number, extra?: PayAccount): Promise<Verdict> {
+  const check = await checkCep(deps, owner, reading, extra);
+  if ("query" in check) {
+    pendingReceipts.delete(owner);
+    return cepVerdict(verdict, reading, check, now) ?? verdict;
+  }
+  if (verdict.kind !== "sin_confirmar" || (!check.missing.length && !check.sameBank)) return verdict;
+  const bank = ownBank(deps.store, owner);
+  if (check.missing.length) pendingReceipts.set(owner, { reading, at: now });
+  else pendingReceipts.delete(owner);
+  return {
+    kind: "sin_confirmar",
+    text: unconfirmedText(reading, {
+      ownLast4: bank?.last4 ?? null,
+      ownBankCode: bank?.bankCode ?? null,
+      knownLast4: payAccounts(deps.store, owner).map((account) => account.last4),
+      now,
+      missing: check.missing,
+      sameBank: check.sameBank,
+    }),
+  };
+}
+
+function payAccounts(store: Store, owner: string): PayAccount[] {
+  return store.getProfile(owner).payAccounts ?? [];
+}
+
+/** Una cuenta escrita en un mensaje: CLABE válida (18), tarjeta (16, Luhn) o celular (10). */
+function accountIn(text: string, bank: string | null, now: number): PayAccount | null {
+  const runs = text.match(/\d[\d\s-]{8,24}\d/g) ?? [];
+  for (const run of runs) {
+    const digits = run.replace(/\D/g, "");
+    const kind = digits.length === 18 && validClabe(digits) ? "clabe" : digits.length === 16 && luhn(digits) ? "tarjeta" : digits.length === 10 ? "celular" : null;
+    if (kind) return { number: digits, kind, last4: digits.slice(-4), bank, at: now };
+  }
+  return null;
+}
+
+function luhn(digits: string): boolean {
+  let sum = 0;
+  for (let i = 0; i < digits.length; i++) {
+    let d = Number(digits[digits.length - 1 - i]);
+    if (i % 2 === 1) {
+      d *= 2;
+      if (d > 9) d -= 9;
+    }
+    sum += d;
+  }
+  return sum % 10 === 0;
+}
+
+/** Una clave de rastreo escrita en un mensaje: letras y números, con al menos un número, que no sea la cuenta. */
+function trackingKeyIn(text: string, account: PayAccount | null): string | null {
+  const words = text.toUpperCase().replace(/[^A-Z0-9\s]/g, " ").split(/\s+/);
+  for (const word of words) {
+    if (!/^[A-Z0-9]{6,30}$/.test(word) || !/\d/.test(word)) continue;
+    if (/^\d+$/.test(word) && [10, 16, 18].includes(word.length)) continue;
+    if (account && word === account.number) continue;
+    return word;
+  }
+  return null;
+}
+
+/** "olvida la cuenta 5958": la quita de las cuentas guardadas. */
+function onForgetAccount(deps: FlowDeps, owner: string, text: string): Outbound[] | null {
+  const match = /\b(olvida|borra|quita|elimina)\b.*\b(cuenta|tarjeta|clabe|celular)\b\D*(\d{4})\b/i.exec(text);
+  if (!match) return null;
+  const profile = deps.store.getProfile(owner);
+  const kept = (profile.payAccounts ?? []).filter((account) => account.last4 !== match[3]);
+  if (kept.length === (profile.payAccounts ?? []).length) return null;
+  deps.store.setProfile({ ...profile, payAccounts: kept });
+  return [{ kind: "text", to: owner, text: `Listo, olvidé la cuenta terminada en ${match[3]}.` }];
+}
+
+/**
+ * La respuesta a "para confirmarlo con Banxico me falta…": la clave de rastreo,
+ * la cuenta completa, o las dos. Con eso se busca la captura que quedó
+ * esperando, y la cuenta se guarda para la próxima.
+ */
+async function onCepAnswer(deps: FlowDeps, owner: string, text: string, now: number): Promise<Outbound[] | null> {
+  const forgot = onForgetAccount(deps, owner, text);
+  if (forgot) return forgot;
+  const pending = pendingReceipts.get(owner);
+  if (!pending || now - pending.at > PENDING_RECEIPT_MS) return null;
+  const account = accountIn(text, pending.reading.toBank, now);
+  const key = pending.reading.trackingKey ? null : trackingKeyIn(text, account);
+  if (!account && !key) return null;
+  const reading: ReceiptReading = { ...pending.reading, trackingKey: pending.reading.trackingKey ?? key };
+  if (account) savePayAccount(deps.store, owner, account);
+  // En la conversación queda el mensaje sin la cuenta completa.
+  const masked = text.replace(/\d[\d\s-]{8,24}\d/g, (run) => `****${run.replace(/\D/g, "").slice(-4)}`);
+  remember(deps.store, owner, "user", masked, now);
+  const base: Verdict = { kind: "sin_confirmar", text: "" };
+  let verdict = await withBanxico(deps, owner, reading, base, now, account ?? undefined);
+  if (!verdict.text) {
+    verdict = {
+      kind: "sin_confirmar",
+      text: "Banxico no me contestó ahorita. Inténtalo en unos minutos, o búscalo tú en banxico.org.mx/cep. Mientras, no entregues.",
+    };
+  }
+  const saved = account ? ` Guardé la cuenta terminada en ${account.last4} para la próxima (di «olvida la cuenta ${account.last4}» para borrarla).` : "";
+  const reply = `${verdict.text}${saved}`;
+  remember(deps.store, owner, "assistant", reply, now);
+  return [{ kind: "text", to: owner, text: reply }];
+}
+
+function savePayAccount(store: Store, owner: string, account: PayAccount): void {
+  const profile = store.getProfile(owner);
+  const others = (profile.payAccounts ?? []).filter((item) => item.number !== account.number);
+  store.setProfile({ ...profile, payAccounts: [...others, account].slice(-MAX_PAY_ACCOUNTS) });
+}
+
+type CepAttempt = { query: CepQuery; result: CepResult; ownLast4: string; mine: boolean } | { missing: CepMissing[]; sameBank: string | null };
+
+/**
+ * Consulta el CEP solo si tiene todo lo que Banxico pide: la fecha, la clave
+ * de rastreo, el monto, el banco que envió, el que recibió y la cuenta completa
+ * que recibió. La cuenta sale, en este orden, de la que acaba de dar, de las
+ * que ya dio, o de su CLABE de pey (que se pide en el momento y no se guarda).
+ * Si no puede, dice qué falta.
+ */
+async function checkCep(deps: FlowDeps, owner: string, reading: ReceiptReading, extra?: PayAccount): Promise<CepAttempt> {
+  if (!deps.cep || reading.amountCents === null) return { missing: [], sameBank: null };
+  const missing: CepMissing[] = [];
+  if (!reading.date) missing.push("fecha");
+  const key = reading.trackingKey && /^[A-Z0-9]{6,30}$/.test(reading.trackingKey) ? reading.trackingKey : null;
+  if (!key) missing.push("rastreo");
+  const emisor = cepCodeByName(reading.fromBank);
+  if (!emisor) missing.push("banco_envia");
+
+  const account = await accountFor(deps, owner, reading, extra);
+  const receptor = account ? (account.kind === "clabe" ? cepCodeByClabePrefix(account.number) : cepCodeByName(account.bank ?? reading.toBank)) : cepCodeByName(reading.toBank);
+  if (!account) missing.push("cuenta");
+  else if (!receptor) missing.push("banco_recibe");
+
+  // Dentro del mismo banco no hay SPEI (una CLABE de Mercado Pago a otra, de BBVA a BBVA).
+  if (emisor && receptor && emisor === receptor) {
+    return { missing: [], sameBank: reading.fromBank ?? reading.toBank ?? "el mismo banco" };
+  }
+  if (missing.length || !account || !receptor || !emisor || !key || !reading.date) return { missing, sameBank: null };
+  const query: CepQuery = { date: reading.date, trackingKey: key, emisor, receptor, account: account.number, amountCents: reading.amountCents };
+  const result = await deps.cep(query);
+  if (result.kind === "error" || result.kind === "limit") {
+    console.error("comprobante cep", result.kind === "error" ? result.message : "límite de consultas");
+  }
+  return { query, result, ownLast4: account.last4, mine: account.mine };
+}
+
+/** La cuenta completa que recibió el pago, si Zaldo la conoce. */
+async function accountFor(
   deps: FlowDeps,
   owner: string,
   reading: ReceiptReading,
-): Promise<{ query: CepQuery; result: CepResult; ownLast4: string } | null> {
-  if (!deps.cep || !deps.pey.bankAccountClabe) return null;
+  extra?: PayAccount,
+): Promise<(PayAccount & { mine: boolean }) | null> {
+  const last4 = reading.toAccountLast4;
+  if (extra && (!last4 || extra.last4 === last4)) return { ...extra, mine: false };
+  const saved = last4 ? payAccounts(deps.store, owner).filter((account) => account.last4 === last4) : [];
+  if (saved.length === 1 && saved[0]) return { ...saved[0], mine: false };
+  // Su cuenta de pey: solo si la captura no dice que recibió otra.
   const bank = ownBank(deps.store, owner);
-  if (!bank || !reading.date || !reading.trackingKey || reading.amountCents === null) return null;
-  if (!/^[A-Z0-9]{6,30}$/.test(reading.trackingKey)) return null;
-  // Si la captura dice que recibió otra cuenta (una tarjeta, un celular), la CLABE no sirve para buscarlo.
-  if (reading.toAccountLast4 && reading.toAccountLast4 !== bank.last4) return null;
-  const emisor = cepCodeByName(reading.fromBank);
-  if (!emisor) return null;
+  if (!bank || !deps.pey.bankAccountClabe || (last4 && last4 !== bank.last4)) return null;
   let clabe: string | null = null;
   try {
     clabe = await deps.pey.bankAccountClabe(bank.id);
@@ -1251,21 +1414,7 @@ async function checkCep(
     return null;
   }
   if (!clabe || !validClabe(clabe) || clabe.slice(-4) !== bank.last4) return null;
-  const receptor = cepCodeByClabePrefix(clabe);
-  if (!receptor) return null;
-  const query: CepQuery = {
-    date: reading.date,
-    trackingKey: reading.trackingKey,
-    emisor,
-    receptor,
-    account: clabe,
-    amountCents: reading.amountCents,
-  };
-  const result = await deps.cep(query);
-  if (result.kind === "error" || result.kind === "limit") {
-    console.error("comprobante cep", result.kind === "error" ? result.message : "límite de consultas");
-  }
-  return { query, result, ownLast4: bank.last4 };
+  return { number: clabe, kind: "clabe", last4: bank.last4, bank: null, at: 0, mine: true };
 }
 
 export function ackInbound(store: Store, messageId: string): void {

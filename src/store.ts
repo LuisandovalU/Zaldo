@@ -122,6 +122,16 @@ export interface Product {
   priceCents: number;
 }
 
+export interface PayAccount {
+  /** Solo dígitos: 18 (CLABE), 16 (tarjeta) o 10 (celular). */
+  number: string;
+  kind: "clabe" | "tarjeta" | "celular";
+  last4: string;
+  /** El banco como lo decía el comprobante, para el CEP de una tarjeta o un celular. */
+  bank: string | null;
+  at: number;
+}
+
 export interface Profile {
   owner: string;
   name: string | null;
@@ -138,6 +148,12 @@ export interface Profile {
   bank?: BankLink;
   /** Cuentas que ha registrado en total: hay un tope. */
   bankCount?: number;
+  /**
+   * Otras cuentas que le dio a Zaldo para buscar comprobantes en Banxico (una
+   * tarjeta, otra CLABE, un celular). Solo sirven para esa consulta: con ellas
+   * no se cobra ni se paga nada.
+   */
+  payAccounts?: PayAccount[];
   /** Cómo ve las opciones en su WhatsApp: botones (si ya tocó uno), o texto si pidió no usarlos. */
   choiceStyle?: "buttons" | "poll" | "text";
   /** Con qué formato de botones se le escribe (el que comprobó que ve). */

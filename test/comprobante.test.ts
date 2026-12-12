@@ -169,9 +169,10 @@ test("no pasó por Zaldo: dice qué leyó, las señales raras y cómo comprobarl
     verdict.text,
     [
       "*No lo puedo confirmar desde aquí:* ese pago no pasó por tus cobros de Zaldo.",
-      "Lo que leí: $350.00 · BBVA → Nu · 12 dic a las 18:00.",
+      "Lo que leí: $350.00 · BBVA → Nu · 12 dic a las 18:00 · cuenta que recibe terminada en 9876.",
       "",
-      "Señales raras: la fecha u hora es posterior a este momento; no se ve la clave de rastreo, y todo pago SPEI la trae; la cuenta que recibe termina en 9876 y la tuya en 1111; el monto tiene otra letra.",
+      // Sin clave a la vista no es señal de nada: Mercado Pago, Nu y otras la dejan en el detalle.
+      "Señales raras: la fecha u hora es posterior a este momento; la cuenta que recibe termina en 9876 y la tuya en 1111; el monto tiene otra letra.",
       "",
       "Compruébalo en el CEP de Banxico, toma un minuto: banxico.org.mx/cep",
       "• Fecha de operación: 12-12-2026",
@@ -421,4 +422,95 @@ test("sin todo lo que Banxico pide, no se consulta: queda la guía para hacerlo 
   };
   await sendImage(deps);
   assert.equal(calls, 0);
+});
+
+test("captura de un pago a otra cuenta, sin clave: Banxico primero; si falta algo se dice qué leyó y se pide justo eso", async () => {
+  _resetReceiptLimits();
+  const store = memoryStore();
+  // Como la captura de Mercado Pago: a una tarjeta BBVA terminada en 5958, sin clave de rastreo a la vista.
+  const mp = reading({ amountCents: 200_000, date: "2026-12-05", time: "12:38", trackingKey: null, fromBank: "Mercado Pago Wallet", toBank: "BBVA MEXICO", toAccountLast4: "5958" });
+  const deps = flow(store, {}, mp);
+  deps.pey.bankAccountClabe = async () => "072180000000041111";
+  const asked: CepQuery[] = [];
+  deps.cep = async (query) => {
+    asked.push(query);
+    return {
+      kind: "found",
+      payment: {
+        date: query.date,
+        time: "12:38",
+        trackingKey: query.trackingKey,
+        amountCents: query.amountCents,
+        payerName: "JUAN PEREZ",
+        payerBank: "Mercado Pago W",
+        payerAccountLast4: "5894",
+        receiverBank: "BBVA MEXICO",
+        receiverAccountLast4: "5958",
+      },
+    };
+  };
+
+  const first = textOf(await sendImage(deps));
+  starts(first, "*No lo puedo confirmar desde aquí:*");
+  // No es a su cuenta de pey: eso sí se le dice.
+  assert.match(first, /Señales raras: la cuenta que recibe termina en 5958 y la tuya en 1111\./);
+  assert.match(first, /Para confirmarlo con Banxico me faltan:\n• la \*clave de rastreo\*: .*Mercado Pago Wallet.*\n• la cuenta completa que recibió, la que termina en 5958/);
+  assert.equal(asked.length, 0);
+
+  // Contesta con la clave y la tarjeta: se busca al momento, con la tarjeta y los bancos de la captura.
+  const answer = await handleInbound(deps, { type: "text", owner: OWNER, messageId: "t-cep-1", text: "la clave es MPAGO2612050012345 y la tarjeta 4152 3138 0800 5958" });
+  const reply = textOf(answer.messages);
+  starts(reply, "*Sí cayó, lo confirma Banxico.* Juan Perez pagó *$2,000.00*");
+  assert.match(reply, /a la cuenta terminada en 5958/);
+  assert.match(reply, /Guardé la cuenta terminada en 5958 para la próxima/);
+  assert.deepEqual(asked, [
+    { date: "2026-12-05", trackingKey: "MPAGO2612050012345", emisor: "90722", receptor: "40012", account: "4152313808005958", amountCents: 200_000 },
+  ]);
+  // La tarjeta completa no queda en la conversación.
+  assert.ok(!JSON.stringify(store.recentTurns(OWNER)).includes("4152313808005958"));
+  assert.equal(store.getProfile(OWNER).payAccounts?.[0]?.last4, "5958");
+
+  // La siguiente captura a esa tarjeta, ya con clave: Banxico al momento, sin preguntar nada.
+  _resetReceiptLimits();
+  const again = flow(store, {}, { ...mp, trackingKey: "MPAGO2612050099999" });
+  again.cep = deps.cep;
+  starts(textOf(await sendImage(again)), "*Sí cayó, lo confirma Banxico.*");
+  assert.equal(asked.at(-1)?.account, "4152313808005958");
+
+  // Se puede olvidar.
+  const forget = await handleInbound(deps, { type: "text", owner: OWNER, messageId: "t-cep-2", text: "olvida la cuenta 5958" });
+  assert.equal(textOf(forget.messages), "Listo, olvidé la cuenta terminada en 5958.");
+  assert.deepEqual(store.getProfile(OWNER).payAccounts, []);
+});
+
+test("si solo falta la clave, se pide solo la clave; dentro del mismo banco se dice que Banxico no la registra", async () => {
+  _resetReceiptLimits();
+  const store = memoryStore();
+  let calls = 0;
+  const deps = flow(store, {}, reading({ trackingKey: null, fromBank: "BBVA México", toBank: "Banorte" }));
+  deps.pey.bankAccountClabe = async () => "072180000000041111";
+  deps.cep = async () => {
+    calls += 1;
+    return { kind: "not_found" };
+  };
+  const text = textOf(await sendImage(deps));
+  assert.match(text, /Para confirmarlo con Banxico me falta:\n• la \*clave de rastreo\*/);
+  assert.doesNotMatch(text, /cuenta completa/);
+  // Sin señales raras tampoco se da por bueno.
+  assert.match(text, /No veo señales de edición, pero una captura bien hecha también se ve así: eso no prueba que el dinero llegó\./);
+  assert.equal(calls, 0);
+  // Un texto sin clave ni cuenta sigue su camino normal.
+  assert.equal(textOf((await handleInbound(deps, { type: "text", owner: OWNER, messageId: "t-cep-3", text: "¿cómo voy hoy?" })).messages), "Va.");
+  // Con la clave, se busca en su CLABE de pey.
+  starts(textOf((await handleInbound(deps, { type: "text", owner: OWNER, messageId: "t-cep-4", text: "MBAN01002612110000777" })).messages), "*Banxico no tiene ese pago.*");
+  assert.equal(calls, 1);
+
+  _resetReceiptLimits();
+  const same = flow(memoryStore(), {}, reading({ fromBank: "BBVA", toBank: "BBVA México", toAccountLast4: "9876" }));
+  same.cep = async () => {
+    calls += 1;
+    return { kind: "not_found" };
+  };
+  assert.match(textOf(await sendImage(same)), /Es una transferencia dentro de BBVA: no pasa por el SPEI, así que Banxico no la registra/);
+  assert.equal(calls, 1);
 });

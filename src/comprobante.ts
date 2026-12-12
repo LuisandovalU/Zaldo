@@ -191,6 +191,8 @@ export interface VerifyInput {
   now: number;
   /** El nombre con que se le dice a quien pagó, si el cobro tiene uno. */
   payerLabel?: (charge: Charge) => string;
+  /** Los últimos 4 de las otras cuentas que ya le dio a Zaldo para buscar en Banxico. */
+  knownLast4?: string[];
 }
 
 export type VerdictKind = "real" | "alterado" | "pendiente" | "devuelto" | "no_existe" | "sin_confirmar" | "no_es";
@@ -201,15 +203,16 @@ export interface Verdict {
 }
 
 /** Señales que este código sí puede comprobar, sin depender del modelo. */
-function redFlags(reading: ReceiptReading, ownLast4: string | null, now: number): string[] {
+function redFlags(reading: ReceiptReading, ownLast4: string | null, now: number, knownLast4: string[] = []): string[] {
   const flags: string[] = [];
   const at = stampOf(reading);
   if (at !== null && at > now + 2 * HOUR) flags.push("la fecha u hora es posterior a este momento");
   if (at !== null && now - at > 30 * DAY) flags.push("es de hace más de un mes");
-  if (!reading.trackingKey) flags.push("no se ve la clave de rastreo, y todo pago SPEI la trae");
-  else if (!/^[A-Z0-9]{6,30}$/.test(reading.trackingKey)) flags.push("la clave de rastreo no tiene la forma de las de Banxico");
-  if (reading.toAccountLast4 && ownLast4 && reading.toAccountLast4 !== ownLast4) {
-    flags.push(`la cuenta que recibe termina en ${reading.toAccountLast4} y la tuya en ${ownLast4}`);
+  // Sin clave a la vista no es señal de nada: Mercado Pago, Nu y otras apps la dejan en el detalle del movimiento.
+  if (reading.trackingKey && !/^[A-Z0-9]{6,30}$/.test(reading.trackingKey)) flags.push("la clave de rastreo no tiene la forma de las de Banxico");
+  const to = reading.toAccountLast4;
+  if (to && ownLast4 && to !== ownLast4 && !knownLast4.includes(to)) {
+    flags.push(`la cuenta que recibe termina en ${to} y la tuya en ${ownLast4}`);
   }
   return flags;
 }
@@ -287,11 +290,41 @@ export function verifyReceipt(input: VerifyInput): Verdict {
   }
 
   // 4. No pasó por Zaldo: se dice qué se leyó, lo raro, y cómo comprobarlo.
-  const flags = [...redFlags(reading, input.ownLast4, now), ...reading.doubts];
+  return {
+    kind: "sin_confirmar",
+    text: unconfirmedText(reading, { ownLast4: input.ownLast4, ownBankCode: input.ownBankCode ?? null, knownLast4: input.knownLast4 ?? [], now }),
+  };
+}
+
+/** Lo que le falta a una captura para que Banxico la busque. */
+export type CepMissing = "rastreo" | "cuenta" | "fecha" | "banco_envia" | "banco_recibe";
+
+export interface UnconfirmedOptions {
+  ownLast4: string | null;
+  ownBankCode: string | null;
+  knownLast4?: string[];
+  now: number;
+  /** Si se sabe qué falta para preguntarle a Banxico, se pide eso en vez de la guía para hacerlo a mano. */
+  missing?: CepMissing[];
+  /** La transferencia es dentro del mismo banco: no pasa por SPEI y Banxico no la registra. */
+  sameBank?: string | null;
+}
+
+/**
+ * "No lo puedo confirmar": lo que leyó, las señales que sí puede comprobar, y
+ * lo que hace falta para preguntarle a Banxico (o la guía para hacerlo a mano).
+ * Nunca da por bueno un pago que no comprobó.
+ */
+export function unconfirmedText(reading: ReceiptReading, options: UnconfirmedOptions): string {
+  const amountCents = reading.amountCents ?? 0;
+  const amount = formatMxn(amountCents);
+  const at = stampOf(reading);
+  const flags = [...redFlags(reading, options.ownLast4, options.now, options.knownLast4 ?? []), ...reading.doubts];
   const read = [
     amount,
     reading.fromBank && reading.toBank ? `${reading.fromBank} → ${reading.toBank}` : reading.fromBank ?? reading.toBank,
     at !== null ? whenText(at) : null,
+    reading.toAccountLast4 ? `cuenta que recibe terminada en ${reading.toAccountLast4}` : null,
     reading.trackingKey ? `clave de rastreo ${reading.trackingKey}` : null,
   ]
     .filter(Boolean)
@@ -301,19 +334,56 @@ export function verifyReceipt(input: VerifyInput): Verdict {
     `Lo que leí: ${read}.`,
   ];
   if (flags.length) lines.push("", `Señales raras: ${flags.slice(0, 4).join("; ")}.`);
+  else if (options.missing?.length || options.sameBank) {
+    lines.push("", "No veo señales de edición, pero una captura bien hecha también se ve así: eso no prueba que el dinero llegó.");
+  }
+  if (options.sameBank) {
+    lines.push(
+      "",
+      `Es una transferencia dentro de ${options.sameBank}: no pasa por el SPEI, así que Banxico no la registra. Solo se confirma viendo el movimiento en la cuenta que la recibió. No entregues hasta verlo.`,
+    );
+    return lines.join("\n");
+  }
+  if (options.missing?.length) {
+    const asks = options.missing.map((item) => missingAsk(item, reading));
+    lines.push(
+      "",
+      `Para confirmarlo con Banxico me falta${asks.length > 1 ? "n" : ""}:`,
+      ...asks.map((ask) => `• ${ask}`),
+      "Mándamelo aquí y lo busco al momento. Mientras, no entregues.",
+    );
+    return lines.join("\n");
+  }
   lines.push(
     "",
     cepGuide({
       date: reading.date,
       trackingKey: reading.trackingKey,
-      amountCents: reading.amountCents,
+      amountCents,
       fromBank: reading.fromBank,
       toBank: reading.toBank,
-      ownBankCode: input.ownBankCode ?? null,
-      ownLast4: input.ownLast4,
+      ownBankCode: options.ownBankCode,
+      ownLast4: options.ownLast4,
     }),
   );
-  return { kind: "sin_confirmar", text: lines.join("\n") };
+  return lines.join("\n");
+}
+
+function missingAsk(item: CepMissing, reading: ReceiptReading): string {
+  switch (item) {
+    case "rastreo":
+      return `la *clave de rastreo*: viene en el detalle de la transferencia, en la app de quien pagó${reading.fromBank ? ` (${reading.fromBank}, al abrir ese movimiento)` : ""}. Pídesela.`;
+    case "cuenta":
+      return reading.toAccountLast4
+        ? `la cuenta completa que recibió, la que termina en ${reading.toAccountLast4}: la tarjeta (16 dígitos), la CLABE (18) o el celular (10). La guardo para la próxima.`
+        : "la cuenta completa que recibió: la tarjeta (16 dígitos), la CLABE (18) o el celular (10). La guardo para la próxima.";
+    case "fecha":
+      return "la *fecha* del pago (día y mes).";
+    case "banco_envia":
+      return "el *banco desde el que pagaron*.";
+    case "banco_recibe":
+      return "el *banco que recibió* el pago.";
+  }
 }
 
 function realText(amount: string, tx: PeyTransaction): string {
@@ -330,7 +400,10 @@ function realText(amount: string, tx: PeyTransaction): string {
 export interface CepCheck {
   query: CepQuery;
   result: CepResult;
+  /** Los últimos 4 de la cuenta que se buscó. */
   ownLast4: string;
+  /** false si se buscó en una cuenta que no es la suya de pey (una que nos dio): se habla de "la cuenta", no de "tu cuenta". */
+  mine?: boolean;
 }
 
 function dayText(date: string | null): string | null {
@@ -358,6 +431,8 @@ function properName(name: string): string {
 export function cepVerdict(base: Verdict, reading: ReceiptReading, check: CepCheck, now: number): Verdict | null {
   const { query, result } = check;
   const amount = formatMxn(query.amountCents);
+  const mine = check.mine !== false;
+  const account = `${mine ? "tu cuenta" : "la cuenta"} terminada en`;
   switch (result.kind) {
     case "found": {
       const pay = result.payment;
@@ -367,14 +442,14 @@ export function cepVerdict(base: Verdict, reading: ReceiptReading, check: CepChe
           text: `*Ojo, la captura está alterada.* Banxico tiene esa transferencia, pero de *${formatMxn(pay.amountCents)}*, no de ${amount}.`,
         };
       }
-      const who = pay.payerName ? `${properName(pay.payerName)} te pagó` : "Te pagaron";
+      const who = pay.payerName ? `${properName(pay.payerName)} ${mine ? "te pagó" : "pagó"}` : mine ? "Te pagaron" : "Se pagaron";
       const from = pay.payerBank
         ? ` desde ${pay.payerBank}${pay.payerAccountLast4 ? ` (cuenta terminada en ${pay.payerAccountLast4})` : ""}`
         : "";
       const day = dayText(pay.date ?? query.date);
       const when = day ? ` el ${day}${pay.time ? ` a las ${pay.time}` : ""}` : "";
       const lines = [
-        `*Sí cayó, lo confirma Banxico.* ${who} *${amount}*${from}${when}, a tu cuenta terminada en ${pay.receiverAccountLast4 ?? check.ownLast4}.`,
+        `*Sí cayó, lo confirma Banxico.* ${who} *${amount}*${from}${when}, a ${account} ${pay.receiverAccountLast4 ?? check.ownLast4}.`,
         `Clave de rastreo ${pay.trackingKey ?? query.trackingKey}.`,
       ];
       if (base.kind === "pendiente") {
@@ -385,18 +460,22 @@ export function cepVerdict(base: Verdict, reading: ReceiptReading, check: CepChe
     case "no_cep":
       return {
         kind: "pendiente",
-        text: `*Todavía no está en tu cuenta.* Banxico tiene la orden de pago de *${amount}*, pero tu banco aún no confirma el abono. Espera unos minutos y reenvíame la captura antes de entregar.`,
+        text: mine
+          ? `*Todavía no está en tu cuenta.* Banxico tiene la orden de pago de *${amount}*, pero tu banco aún no confirma el abono. Espera unos minutos y reenvíame la captura antes de entregar.`
+          : `*Todavía no llega.* Banxico tiene la orden de pago de *${amount}* a ${account} ${check.ownLast4}, pero el banco que recibe aún no confirma el abono. Espera unos minutos y vuelve a preguntarme antes de entregar.`,
       };
     case "returned":
       return {
         kind: "devuelto",
-        text: `*Ojo: ese pago se devolvió.* Banxico registró la transferencia de *${amount}*, pero tu banco se la regresó a quien pagó. El dinero no está en tu cuenta: no entregues.`,
+        text: mine
+          ? `*Ojo: ese pago se devolvió.* Banxico registró la transferencia de *${amount}*, pero tu banco se la regresó a quien pagó. El dinero no está en tu cuenta: no entregues.`
+          : `*Ojo: ese pago se devolvió.* Banxico registró la transferencia de *${amount}* a ${account} ${check.ownLast4}, pero el banco que recibe se la regresó a quien pagó. Ese dinero no llegó: no entregues.`,
       };
     case "not_found": {
       const sender = CEP_INSTITUTIONS[query.emisor] ?? reading.fromBank ?? "su banco";
       const day = query.date.split("-").reverse().join("-");
       const lines = [
-        `*Banxico no tiene ese pago.* Busqué en el SPEI la clave de rastreo ${query.trackingKey}, por *${amount}*, de ${sender} a tu cuenta terminada en ${check.ownLast4}, del ${day}, y no existe. No entregues.`,
+        `*Banxico no tiene ese pago.* Busqué en el SPEI la clave de rastreo ${query.trackingKey}, por *${amount}*, de ${sender} a ${account} ${check.ownLast4}, del ${day}, y no existe. No entregues.`,
       ];
       const flags = [...redFlags(reading, check.ownLast4, now), ...reading.doubts];
       if (flags.length) lines.push("", `Señales raras: ${flags.slice(0, 4).join("; ")}.`);
